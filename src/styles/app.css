@@ -1,0 +1,44 @@
+:root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #172033; background: #eef1f5; font-synthesis: none; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, input, select, textarea { font: inherit; }
+.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 24px; background: #172033; color: white; }
+.toolbar button, .file-action, .editor-controls button { border: 0; border-radius: 6px; padding: 10px 16px; background: #d8ff66; cursor: pointer; margin: 0; display: inline-block; color: #172033; }
+.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.file-action input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.app-shell { max-width: 960px; margin: 0 auto; }
+.notice { background: #fff1c2; padding: 12px 20px; }
+.invoice-paper { background: white; padding: 42px; margin: 24px 0; box-shadow: 0 8px 30px #17203318; }
+.invoice-paper header { display: flex; justify-content: space-between; gap: 24px; }
+.parties-print { max-width: 55%; text-align: right; overflow-wrap: anywhere; }
+.paper-field { display: inline; max-width: 100%; border: 0; border-bottom: 1px dashed #98a2b3; padding: 0; background: transparent; color: inherit; text-align: inherit; overflow-wrap: anywhere; white-space: normal; cursor: text; }
+.paper-field:hover, .paper-field:focus-visible { background: #efffc9; outline: 2px solid #657a28; }
+.dates { display: flex; flex-wrap: wrap; gap: 24px; }
+.dates div { display: flex; gap: 8px; }
+.dates dt { font-weight: 700; }
+table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 24px; font-size: 13px; }
+.description-column { width: 48%; }.quantity-column { width: 12%; }.price-column { width: 18%; }.amount-column { width: 22%; }
+th { text-align: left; background: #f0f2f5; }
+th, td { padding: 9px; border-bottom: 1px solid #e3e6ea; vertical-align: top; overflow-wrap: anywhere; word-break: break-word; }
+th:nth-child(n+2), td:nth-child(n+2) { text-align: right; }
+.editor-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.totals { width: min(360px, 100%); margin: 22px 0 0 auto; }
+.totals div { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; }
+.totals div:last-child { border-top: 2px solid #172033; font-size: 18px; }
+footer { overflow-wrap: anywhere; }
+.edit-popover { position: fixed; z-index: 10; top: 90px; right: 24px; width: min(340px, calc(100vw - 48px)); padding: 18px; border: 1px solid #cbd2dc; border-radius: 10px; background: white; box-shadow: 0 14px 44px #17203338; }
+.edit-heading { display: flex; justify-content: space-between; align-items: center; }
+.edit-heading button { border: 0; background: transparent; font-size: 24px; cursor: pointer; }
+.edit-popover label { display: grid; gap: 6px; margin-top: 12px; font-size: 13px; font-weight: 650; }
+.edit-popover input, .edit-popover select, .edit-popover textarea { width: 100%; border: 1px solid #98a2b3; border-radius: 5px; padding: 10px; background: white; }
+.edit-popover textarea { min-height: 100px; }
+.field-error { color: #b42318; font-size: 12px; }
+.print-document { display: none; }
+@media (max-width: 650px) {
+  .app-shell { margin: 0; }
+  .toolbar { align-items: flex-start; padding: 12px; }
+  .invoice-paper { margin: 0; padding: 14px; box-shadow: none; font-size: 11px; }
+  .invoice-paper header { gap: 12px; }
+  th, td { padding: 5px 3px; }
+  .edit-popover { inset: auto 0 0; width: 100%; border-radius: 18px 18px 0 0; padding: 22px; }
+}
