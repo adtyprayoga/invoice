@@ -83,6 +83,10 @@ footer { overflow-wrap: anywhere; }
   .settings-field input, .settings-field select { min-height: 44px; }
 }
 
+@media screen and (min-width: 651px) {
+  :focus { scroll-margin-top: 80px; }
+}
+
 @media screen and (min-width: 1440px) {
   .settings-backdrop { display: none; }
   .settings-panel { right: 24px; bottom: 24px; width: 288px; box-shadow: 0 2px 12px rgb(0 0 0 / .06); }
@@ -95,7 +99,7 @@ footer { overflow-wrap: anywhere; }
   .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; gap: 6px; }
   .toolbar button, .toolbar summary, .file-action, .editor-controls button, .workspace-notices button { min-height: 44px; padding: 9px 8px; }
   .toolbar .primary-action { grid-column: 1 / -1; }
-  .backup-menu { left: 0; right: auto; }
+  .backup-menu { left: 50%; right: auto; transform: translateX(-50%); }
   .workspace-notices { width: 100%; margin-top: 0; }
   .paper-shell { width: 100%; margin: 0; }
   .paper-shell .invoice-paper { min-height: 0; margin: 0; padding: 14px; box-shadow: none; font-size: 11px; }
