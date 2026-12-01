@@ -51,6 +51,11 @@
     edits = { ...edits }
   }
 
+  function closeEditor() {
+    if (editTarget) clearEdit(editKey(editTarget))
+    editTarget = null
+  }
+
   function rejectEdit(target: EditTarget, value: string, error: string) {
     edits[editKey(target)] = { raw: value, error }
     edits = { ...edits }
@@ -158,6 +163,7 @@
     edits = {}
     editTarget = null
     conflict = false
+    unreadableRaw = null
     printable = null
     notice = 'Reloaded the saved draft.'
   }
@@ -194,6 +200,6 @@
   {#if conflict}<button onclick={reloadSaved}>Reload saved draft</button>{/if}
   {#if unreadableRaw !== null}<button onclick={() => download(unreadableRaw!, 'unreadable-invoice.txt', 'text/plain')}>Download unreadable raw data</button>{/if}
   <div class="paper-shell"><InvoicePaper {draft} {amounts} editable onEdit={target => editTarget = target} {onAdd} {onRemove} /></div>
-  {#if editTarget}<InvoiceEdit target={editTarget} {draft} {edits} {onField} {onItem} onClose={() => editTarget = null} />{/if}
+  {#if editTarget}<InvoiceEdit target={editTarget} {draft} {edits} {onField} {onItem} onClose={closeEditor} />{/if}
 </main>
 <div class="print-document">{#if printError}<section class="print-diagnostic"><h1>Cannot print invoice</h1><p>{printError}</p></section>{:else if printable}<InvoicePaper draft={printable.draft} amounts={printable.amounts} />{/if}</div>

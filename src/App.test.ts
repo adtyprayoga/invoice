@@ -90,6 +90,32 @@ describe('invoice editor', () => {
     expect(print).toHaveBeenCalledOnce()
   })
 
+  it('discards invalid input when its editor is closed', async () => {
+    const user = userEvent.setup()
+    const print = vi.fn()
+    vi.stubGlobal('print', print)
+    render(App)
+    await enterPrintableInvoice(user)
+    await fireEvent.input(screen.getByLabelText('Unit price'), { target: { value: '1..5' } })
+    await user.click(screen.getByRole('button', { name: 'Close editor' }))
+    await user.click(screen.getByRole('button', { name: 'Print / Save PDF' }))
+    expect(print).toHaveBeenCalledOnce()
+  })
+
+  it('resumes autosave after reloading a valid draft over an unreadable one', async () => {
+    const { DRAFT_KEY } = await import('./lib/storage/draft')
+    const { newDraft } = await import('./lib/model/draft')
+    const user = userEvent.setup()
+    localStorage.setItem(DRAFT_KEY, 'unreadable')
+    render(App)
+    const saved = JSON.stringify({ ...newDraft(), invoiceNumber: 'RECOVERED' })
+    localStorage.setItem(DRAFT_KEY, saved)
+    window.dispatchEvent(new StorageEvent('storage', { key: DRAFT_KEY, newValue: saved }))
+    await user.click(await screen.findByRole('button', { name: 'Reload saved draft' }))
+    await edit(user, 'Seller name', 'Recovered Seller')
+    expect(localStorage.getItem(DRAFT_KEY)).toContain('Recovered Seller')
+  })
+
   it('restores editor-produced long contact values', async () => {
     const user = userEvent.setup()
     const contact = `seller-${'x'.repeat(5001)}`
