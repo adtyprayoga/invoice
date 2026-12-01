@@ -29,7 +29,7 @@ th:nth-child(n+2), td:nth-child(n+2) { text-align: right; }
 .print-document { display: none; }
 @media (max-width: 650px) {
   .app-shell { margin: 0; }.invoice-paper { margin: 0; padding: 18px; box-shadow: none; }
-  .editor-sheet { position: fixed; inset: 68px 0 0; overflow: auto; background: white; border-radius: 18px 18px 0 0; }
+  .editor-sheet { position: relative; background: white; border-radius: 18px 18px 0 0; }
   .invoice-fields, .parties, .edit-row { grid-template-columns: 1fr; }
   .invoice-paper > table { display: none; }
 }
