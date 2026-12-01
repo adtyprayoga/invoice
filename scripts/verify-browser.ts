@@ -20,9 +20,16 @@ let browser: Browser | undefined
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 async function edit(page: Page, label: string, value: string, index?: number, keepOpen = false) {
-  await page.getByRole('button', { name: `Edit ${label}${index ? ` ${index}` : ''}`, exact: true }).click()
+  await page.getByRole('button', { name: new RegExp(`^Edit ${label}${index ? ` ${index}` : ''}`) }).click()
   await page.getByLabel(label, { exact: true }).fill(value)
   if (!keepOpen) await page.getByRole('button', { name: 'Close editor', exact: true }).click()
+}
+async function openSettings(page: Page) {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Invoice settings' }).waitFor()
+}
+async function openBackup(page: Page) {
+  await page.getByText('Backup', { exact: true }).click()
 }
 function fixture(): InvoiceDraft {
   return { ...newDraft(), invoiceNumber: 'EXACT-001', issueDate: '2026-12-01', currency: 'USD',
@@ -55,8 +62,9 @@ function pageCount(path: string): number {
 async function checkExactAndScreen(browser: Browser) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   await page.goto(url)
-  await page.getByRole('button', { name: 'Edit Currency', exact: true }).click()
+  await openSettings(page)
   await page.getByLabel('Currency', { exact: true }).selectOption('USD')
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click()
   for (const [label, value] of [['Invoice number', 'EXACT-001'], ['Issue date', '2026-12-01'], ['Seller name', 'Ada Studio'], ['Client name', 'Client Co'], ['Description', 'Exact amount'], ['Quantity', '999999'], ['Unit price', '9999999999.99']] as const) {
     await edit(page, label, value, ['Description', 'Quantity', 'Unit price'].includes(label) ? 1 : undefined)
   }
@@ -79,11 +87,64 @@ async function checkExactAndScreen(browser: Browser) {
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } })
   await seed(mobile, fixture())
   if (!await mobile.locator('.invoice-paper table').isVisible() || !await mobile.getByText('$9,999,989,999,990,000.01', { exact: true }).first().isVisible()) throw new Error('Mobile paper hid amounts')
-  await mobile.getByRole('button', { name: 'Edit Unit price 1', exact: true }).click()
+  await mobile.getByRole('button', { name: /^Edit Unit price 1/ }).click()
   const sheet = await mobile.getByRole('dialog', { name: 'Editor panel' }).boundingBox()
   if (!sheet || Math.abs(sheet.y + sheet.height - 844) > 2) throw new Error(`Mobile editor is not a bottom sheet: ${JSON.stringify(sheet)}`)
   await mobile.close()
   console.log('exact preview/PDF cents, single paper, mobile amounts/sheet, invalid native print: OK')
+}
+
+async function checkWorkspace(browser: Browser) {
+  const desktop = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+  await seed(desktop, fixture())
+  if (await desktop.getByRole('dialog', { name: 'Invoice settings' }).count()) throw new Error('Settings opened by default')
+  const paper = desktop.locator('.paper-shell .invoice-paper')
+  const closedBox = await paper.boundingBox()
+  if (!closedBox || Math.abs(closedBox.x + closedBox.width / 2 - 720) > 1) throw new Error(`Desktop paper is not centered: ${JSON.stringify(closedBox)}`)
+  if (Math.abs(closedBox.width / closedBox.height - 210 / 297) > .01) throw new Error(`Desktop paper is not A4-proportioned: ${JSON.stringify(closedBox)}`)
+  await openSettings(desktop)
+  const openBox = await paper.boundingBox()
+  const panel = await desktop.getByRole('dialog', { name: 'Invoice settings' }).boundingBox()
+  if (!openBox || !panel || Math.abs(openBox.x - closedBox.x) > 1 || panel.x < openBox.x + openBox.width) throw new Error('Wide Settings shifted or overlapped the paper')
+  await desktop.getByLabel('Tax rate', { exact: true }).fill('7.5')
+  await desktop.screenshot({ path: join(artifacts, 'desktop-settings.png'), fullPage: true })
+  const settingsPdf = join(artifacts, 'settings-open.pdf')
+  await desktop.pdf({ path: settingsPdf, preferCSSPageSize: true })
+  const settingsText = normalized(pdfText(settingsPdf))
+  if (!settingsText.includes('Tax (7.5%)') || /WORKSPACE|Invoice defaults|Close settings/.test(settingsText)) throw new Error('Open Settings did not commit tax or leaked into PDF')
+  await desktop.keyboard.press('Escape')
+  const settingsTrigger = desktop.getByRole('button', { name: 'Settings', exact: true })
+  if (!await settingsTrigger.evaluate(element => element === document.activeElement)) throw new Error('Settings did not restore trigger focus')
+  const outline = await settingsTrigger.evaluate(element => getComputedStyle(element).outlineStyle)
+  if (outline === 'none') throw new Error('Settings trigger has no visible keyboard focus')
+  await desktop.close()
+
+  const tablet = await browser.newPage({ viewport: { width: 1024, height: 900 } })
+  await seed(tablet, fixture())
+  await openSettings(tablet)
+  if (!await tablet.getByRole('button', { name: 'Dismiss settings overlay' }).isVisible()) throw new Error('Tablet Settings is not an overlay drawer')
+  await tablet.keyboard.press('Escape')
+  await tablet.close()
+
+  for (const width of [390, 320]) {
+    const mobile = await browser.newPage({ viewport: { width, height: 844 } })
+    await seed(mobile, fixture())
+    const dimensions = await mobile.evaluate(() => ({ scroll: document.documentElement.scrollWidth, viewport: innerWidth }))
+    if (dimensions.scroll > dimensions.viewport) {
+      const offenders = await mobile.evaluate(() => [...document.querySelectorAll<HTMLElement>('body *')].map(element => ({ element, rect: element.getBoundingClientRect() })).filter(({ rect }) => rect.right > innerWidth + 1 || rect.left < -1).slice(0, 12).map(({ element, rect }) => ({ tag: element.tagName, class: element.className, text: element.textContent?.slice(0, 60), left: rect.left, right: rect.right, width: rect.width })))
+      throw new Error(`Horizontal overflow at ${width}px: ${JSON.stringify({ dimensions, offenders })}`)
+    }
+    const shortTarget = await mobile.locator('.paper-field:visible').evaluateAll(elements => elements.some(element => element.getBoundingClientRect().height < 44))
+    if (shortTarget) throw new Error(`Paper field target below 44px at ${width}px`)
+    await openSettings(mobile)
+    const sheet = await mobile.getByRole('dialog', { name: 'Invoice settings' }).boundingBox()
+    if (!sheet || Math.abs(sheet.y + sheet.height - 844) > 2) throw new Error(`Settings is not a bottom sheet at ${width}px`)
+    const shortInput = await mobile.locator('.settings-panel input, .settings-panel select, .settings-panel button').evaluateAll(elements => elements.some(element => element.getBoundingClientRect().height < 44))
+    if (shortInput) throw new Error(`Settings target below 44px at ${width}px`)
+    await mobile.screenshot({ path: join(artifacts, `mobile-${width}-settings.png`), fullPage: true })
+    await mobile.close()
+  }
+  console.log('centered A4, wide/tablet/mobile Settings, 320px targets, focus and clean open-settings PDF: OK')
 }
 
 async function checkEditsAndStorage(browser: Browser) {
@@ -97,17 +158,18 @@ async function checkEditsAndStorage(browser: Browser) {
   await page.waitForFunction(() => document.documentElement.dataset.printed === 'yes')
 
   page.once('dialog', dialog => dialog.dismiss())
-  await page.getByRole('button', { name: 'Edit Currency', exact: true }).click()
+  await openSettings(page)
   await page.getByLabel('Currency', { exact: true }).selectOption('JPY')
   if (await page.getByLabel('Currency', { exact: true }).inputValue() !== 'USD') throw new Error('Rejected currency did not revert')
-  await page.getByRole('button', { name: 'Close editor', exact: true }).click()
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click()
   const long = `seller-${'x'.repeat(5001)}`
   await edit(page, 'Seller contact', long)
   await page.waitForFunction(value => JSON.parse(localStorage.getItem('single-invoice:draft:v1')!).seller.contact === value, long)
   await page.reload()
-  await page.getByRole('button', { name: 'Edit Seller contact', exact: true }).click()
+  await page.getByRole('button', { name: /^Edit Seller contact/ }).click()
   if (await page.getByLabel('Seller contact', { exact: true }).inputValue() !== long) throw new Error('Long editor value did not round-trip')
   const downloadPromise = page.waitForEvent('download')
+  await openBackup(page)
   await page.getByRole('button', { name: 'Export JSON' }).click()
   const backup = join(artifacts, 'backup.json')
   await (await downloadPromise).saveAs(backup)
@@ -115,6 +177,7 @@ async function checkEditsAndStorage(browser: Browser) {
   const restored = await clean.newPage()
   await restored.goto(url)
   restored.once('dialog', dialog => dialog.accept())
+  await openBackup(restored)
   await restored.getByLabel('Restore JSON backup').setInputFiles(backup)
   await waitSaved(restored, { invoiceNumber: 'EXACT-001' })
   await clean.close()
@@ -127,6 +190,7 @@ async function checkEditsAndStorage(browser: Browser) {
   await blocked.getByRole('alert').filter({ hasText: 'Browser storage is unavailable' }).waitFor()
   await edit(blocked, 'Invoice number', 'EDITABLE-WITHOUT-STORAGE')
   const blockedDownload = blocked.waitForEvent('download')
+  await openBackup(blocked)
   await blocked.getByRole('button', { name: 'Export JSON' }).click()
   if (!(await blockedDownload).suggestedFilename().includes('EDITABLE-WITHOUT-STORAGE')) throw new Error('Blocked-storage draft was not exportable')
   await denied.close()
@@ -210,6 +274,7 @@ try {
   }
   browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] })
   await checkExactAndScreen(browser)
+  await checkWorkspace(browser)
   await checkEditsAndStorage(browser)
   await checkGeneration(browser)
   await checkMultipage(browser)

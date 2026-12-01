@@ -2,17 +2,16 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 button, input, select, textarea { font: inherit; }
-.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 24px; background: #172033; color: white; }
-.toolbar button, .file-action, .editor-controls button { border: 0; border-radius: 6px; padding: 10px 16px; background: #d8ff66; cursor: pointer; margin: 0; display: inline-block; color: #172033; }
-.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+button, summary, .file-action { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 2px solid #5c4130; outline-offset: 3px; }
 .file-action input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.app-shell { max-width: 960px; margin: 0 auto; }
+.file-action:focus-within { outline: 2px solid #5c4130; outline-offset: 3px; }
 .notice { background: #fff1c2; padding: 12px 20px; }
 .invoice-paper { background: white; padding: 42px; margin: 24px 0; box-shadow: 0 8px 30px #17203318; }
 .invoice-paper header { display: flex; justify-content: space-between; gap: 24px; }
 .parties-print { max-width: 55%; text-align: right; overflow-wrap: anywhere; }
-.paper-field { display: inline; max-width: 100%; border: 0; border-bottom: 1px dashed #98a2b3; padding: 0; background: transparent; color: inherit; text-align: inherit; overflow-wrap: anywhere; white-space: normal; cursor: text; }
-.paper-field:hover, .paper-field:focus-visible { background: #efffc9; outline: 2px solid #657a28; }
+.paper-field { display: inline-flex; align-items: center; max-width: 100%; min-height: 24px; border: 0; border-bottom: 1px dashed #98a2b3; padding: 0; background: transparent; color: inherit; text-align: inherit; overflow-wrap: anywhere; white-space: normal; cursor: text; vertical-align: middle; }
+.paper-field:hover, .paper-field:focus-visible { background: #f5f1e8; outline: 2px solid #5c4130; outline-offset: 2px; }
 .dates { display: flex; flex-wrap: wrap; gap: 24px; }
 .dates div { display: flex; gap: 8px; }
 .dates dt { font-weight: 700; }
@@ -24,21 +23,87 @@ th:nth-child(n+2), td:nth-child(n+2) { text-align: right; }
 .editor-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .totals { width: min(360px, 100%); margin: 22px 0 0 auto; }
 .totals div { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; }
+.totals strong { overflow-wrap: anywhere; }
 .totals div:last-child { border-top: 2px solid #172033; font-size: 18px; }
 footer { overflow-wrap: anywhere; }
-.edit-popover { position: fixed; z-index: 10; top: 90px; right: 24px; width: min(340px, calc(100vw - 48px)); padding: 18px; border: 1px solid #cbd2dc; border-radius: 10px; background: white; box-shadow: 0 14px 44px #17203338; }
-.edit-heading { display: flex; justify-content: space-between; align-items: center; }
-.edit-heading button { border: 0; background: transparent; font-size: 24px; cursor: pointer; }
-.edit-popover label { display: grid; gap: 6px; margin-top: 12px; font-size: 13px; font-weight: 650; }
-.edit-popover input, .edit-popover select, .edit-popover textarea { width: 100%; border: 1px solid #98a2b3; border-radius: 5px; padding: 10px; background: white; }
-.edit-popover textarea { min-height: 100px; }
-.field-error { color: #b42318; font-size: 12px; }
+.edit-heading, .settings-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.edit-heading button, .settings-heading button { min-width: 36px; min-height: 36px; border: 0; background: transparent; color: inherit; font-size: 24px; cursor: pointer; }
+.field-editor label { display: grid; gap: 6px; margin-top: 12px; font-size: 13px; font-weight: 650; }
+.field-editor input, .field-editor select, .field-editor textarea { width: 100%; min-height: 40px; border: 1px solid #98a2b3; border-radius: 2px; padding: 10px; background: white; color: #172033; }
+.field-editor textarea { min-height: 100px; }
+.field-error { color: #991b1b; font-size: 12px; }
 .print-document { display: none; }
-@media (max-width: 650px) {
-  .app-shell { margin: 0; }
-  .toolbar { align-items: flex-start; padding: 12px; }
-  .invoice-paper { margin: 0; padding: 14px; box-shadow: none; font-size: 11px; }
+
+@media screen {
+  :root {
+    color-scheme: light;
+    background: #f5f1e8;
+    --color-ink: #111111;
+    --color-surface: #ffffff;
+    --color-canvas: #f5f1e8;
+    --color-muted: #4d4d4d;
+    --color-hairline: #e3ded2;
+    --color-fill-hover: #efeae0;
+    --color-accent-strong: #5c4130;
+    --color-accent-strong-hover: #553c2c;
+    --color-on-accent: #ffffff;
+  }
+  body { min-width: 320px; background: var(--color-canvas); }
+  .app-shell { min-height: 100dvh; }
+  .toolbar { position: sticky; z-index: 100; top: 0; display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 64px; padding: 10px 24px; border-bottom: 1px solid var(--color-hairline); background: var(--color-surface); color: var(--color-ink); }
+  .app-title { font-size: 15px; letter-spacing: .06em; text-transform: uppercase; }
+  .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .toolbar button, .toolbar summary, .file-action, .editor-controls button, .workspace-notices button { min-height: 36px; border: 1px solid var(--color-hairline); border-radius: 2px; padding: 8px 13px; background: var(--color-surface); color: var(--color-ink); cursor: pointer; font-size: 13px; font-weight: 600; }
+  .toolbar button:hover, .toolbar summary:hover, .file-action:hover, .editor-controls button:hover { background: var(--color-fill-hover); }
+  .toolbar .primary-action { border-color: var(--color-accent-strong); background: var(--color-accent-strong); color: var(--color-on-accent); }
+  .toolbar .primary-action:hover { background: var(--color-accent-strong-hover); }
+  .backup-actions { position: relative; }
+  .backup-actions summary { display: flex; align-items: center; list-style: none; }
+  .backup-actions summary::-webkit-details-marker { display: none; }
+  .backup-actions summary::after { content: ''; width: 6px; height: 6px; margin-left: 10px; border-right: 1px solid; border-bottom: 1px solid; transform: rotate(45deg) translateY(-2px); }
+  .backup-menu { position: absolute; z-index: 110; top: calc(100% + 6px); right: 0; display: grid; gap: 6px; width: 210px; padding: 8px; border: 1px solid var(--color-hairline); background: var(--color-surface); box-shadow: 0 8px 24px rgb(17 17 17 / .12); }
+  .backup-menu button, .backup-menu .file-action { width: 100%; text-align: left; }
+  .file-action { display: inline-flex; align-items: center; }
+  .workspace-notices { width: min(210mm, calc(100% - 48px)); margin: 16px auto 0; }
+  .workspace-notices .notice { margin: 0 0 8px; border-left: 3px solid #b38b6d; }
+  .paper-shell { width: min(210mm, calc(100% - 48px)); margin: 32px auto 64px; }
+  .paper-shell .invoice-paper { min-height: 297mm; margin: 0; box-shadow: 0 2px 12px rgb(0 0 0 / .06), 0 16px 48px rgb(17 17 17 / .06); }
+  .parties-print > .paper-field { display: flex; width: fit-content; margin-left: auto; }
+  .editor-controls button { background: #ffffff; color: #172033; }
+  .edit-popover { position: fixed; z-index: 300; top: 80px; right: 24px; width: min(340px, calc(100vw - 48px)); padding: 20px; border: 1px solid var(--color-hairline); border-radius: 4px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 14px 44px #17203338; }
+  .settings-backdrop { position: fixed; z-index: 200; inset: 0; width: 100%; height: 100%; border: 0; background: rgb(17 17 17 / .45); cursor: default; }
+  .settings-panel { position: fixed; z-index: 300; top: 80px; right: 16px; bottom: 16px; width: min(360px, calc(100vw - 32px)); overflow-y: auto; padding: 24px; border: 1px solid var(--color-hairline); border-radius: 4px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 8px 24px rgb(17 17 17 / .12); }
+  .settings-heading { padding-bottom: 20px; border-bottom: 1px solid var(--color-hairline); }
+  .settings-heading p { margin: 0 0 4px; color: var(--color-muted); font-size: 11px; font-weight: 650; letter-spacing: .08em; }
+  .settings-heading h2 { margin: 0; font-size: 24px; letter-spacing: -.02em; }
+  .settings-intro { margin: 24px 0 4px; color: var(--color-muted); font-size: 12px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+  .settings-field { padding: 12px 0 20px; }
+  .settings-field + .settings-field { border-top: 1px solid var(--color-hairline); padding-top: 20px; }
+  .settings-field label { margin-top: 8px; font-size: 14px; }
+  .settings-field input, .settings-field select { min-height: 44px; }
+}
+
+@media screen and (min-width: 1440px) {
+  .settings-backdrop { display: none; }
+  .settings-panel { right: 24px; bottom: 24px; width: 288px; box-shadow: 0 2px 12px rgb(0 0 0 / .06); }
+}
+
+@media screen and (max-width: 650px) {
+  body { min-width: 0; }
+  .toolbar { position: relative; align-items: stretch; flex-direction: column; gap: 8px; padding: 12px; }
+  .app-title { font-size: 12px; }
+  .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; gap: 6px; }
+  .toolbar button, .toolbar summary, .file-action, .editor-controls button, .workspace-notices button { min-height: 44px; padding: 9px 8px; }
+  .toolbar .primary-action { grid-column: 1 / -1; }
+  .backup-menu { left: 0; right: auto; }
+  .workspace-notices { width: 100%; margin-top: 0; }
+  .paper-shell { width: 100%; margin: 0; }
+  .paper-shell .invoice-paper { min-height: 0; margin: 0; padding: 14px; box-shadow: none; font-size: 11px; }
   .invoice-paper header { gap: 12px; }
   th, td { padding: 5px 3px; }
-  .edit-popover { inset: auto 0 0; width: 100%; border-radius: 18px 18px 0 0; padding: 22px; }
+  .paper-field { min-height: 44px; }
+  .edit-popover { inset: auto 0 0; width: 100%; max-height: 75dvh; overflow-y: auto; border-radius: 16px 16px 0 0; padding: 22px; }
+  .settings-panel { inset: auto 0 0; width: 100%; max-height: 75dvh; border-radius: 16px 16px 0 0; padding: 20px 22px; }
+  .edit-heading button, .settings-heading button { min-width: 44px; min-height: 44px; }
+  .field-editor input, .field-editor select, .field-editor textarea { min-height: 44px; font-size: 16px; }
 }

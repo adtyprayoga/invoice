@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { flushSync } from 'svelte'
+  import { flushSync, tick } from 'svelte'
   import InvoicePaper from '$components/InvoicePaper.svelte'
   import InvoiceEdit from '$components/InvoiceEdit.svelte'
   import { calculateInvoice } from '$lib/model/calculation'
@@ -22,6 +22,11 @@
   let conflict = $state(false)
   let unreadableRaw = $state(loaded.status === 'unreadable' ? loaded.raw : null)
   let storageBlocked = $state(!storage || loaded.status === 'unavailable')
+  let settingsOpen = $state(false)
+  let settingsPanel = $state<HTMLElement>()
+  let settingsTrigger = $state<HTMLButtonElement>()
+  const currencyTarget = { scope: 'invoice', field: 'currency' } as EditTarget
+  const taxTarget = { scope: 'invoice', field: 'taxRate' } as EditTarget
   let generation = 0
   let saveChain: Promise<void> = Promise.resolve()
   let amounts = $derived(calculateInvoice(draft))
@@ -59,6 +64,33 @@
   function rejectEdit(target: EditTarget, value: string, error: string) {
     edits[editKey(target)] = { raw: value, error }
     edits = { ...edits }
+  }
+
+  function discardSettingsEdits() {
+    clearEdit(editKey(currencyTarget))
+    clearEdit(editKey(taxTarget))
+  }
+
+  async function openSettings() {
+    closeEditor()
+    settingsOpen = true
+    await tick()
+    settingsPanel?.focus()
+  }
+
+  async function closeSettings() {
+    discardSettingsEdits()
+    settingsOpen = false
+    await tick()
+    settingsTrigger?.focus()
+  }
+
+  function openPaperEditor(target: EditTarget) {
+    if (settingsOpen) {
+      discardSettingsEdits()
+      settingsOpen = false
+    }
+    editTarget = target
   }
 
   function onField(field: InvoiceField, value: string): boolean | void {
@@ -124,6 +156,7 @@
     draft = replaceDraft(next)
     edits = {}
     editTarget = null
+    settingsOpen = false
     conflict = false
     unreadableRaw = null
     printable = null
@@ -162,6 +195,7 @@
     draft = result.draft
     edits = {}
     editTarget = null
+    settingsOpen = false
     conflict = false
     unreadableRaw = null
     printable = null
@@ -192,14 +226,33 @@
 <svelte:head><title>{draft.invoiceNumber || 'New invoice'}</title></svelte:head>
 <main class="app-shell">
   <nav class="toolbar" aria-label="Invoice actions">
-    <strong>Invoice</strong>
-    <div class="actions"><button onclick={newInvoice}>New Invoice</button><button onclick={exportDraft}>Export JSON</button><label class="file-action">Restore JSON backup<input type="file" aria-label="Restore JSON backup" accept="application/json,.json" onchange={importDraft} /></label><button onclick={printInvoice}>Print / Save PDF</button></div>
+    <strong class="app-title">Invoice</strong>
+    <div class="actions">
+      <button onclick={newInvoice}>New Invoice</button>
+      <details class="backup-actions">
+        <summary>Backup</summary>
+        <div class="backup-menu"><button onclick={exportDraft}>Export JSON</button><label class="file-action">Restore JSON backup<input type="file" aria-label="Restore JSON backup" accept="application/json,.json" onchange={importDraft} /></label></div>
+      </details>
+      <button bind:this={settingsTrigger} aria-expanded={settingsOpen} aria-controls="invoice-settings" onclick={() => settingsOpen ? closeSettings() : openSettings()}>Settings</button>
+      <button class="primary-action" onclick={printInvoice}>Print / Save PDF</button>
+    </div>
   </nav>
-  {#if storageBlocked}<p class="notice" role="alert">Browser storage is unavailable. Export a backup to keep this draft.</p>{/if}
-  {#if notice}<p class="notice" role="alert">{notice}</p>{/if}
-  {#if conflict}<button onclick={reloadSaved}>Reload saved draft</button>{/if}
-  {#if unreadableRaw !== null}<button onclick={() => download(unreadableRaw!, 'unreadable-invoice.txt', 'text/plain')}>Download unreadable raw data</button>{/if}
-  <div class="paper-shell"><InvoicePaper {draft} {amounts} editable onEdit={target => editTarget = target} {onAdd} {onRemove} /></div>
+  <div class="workspace-notices">
+    {#if storageBlocked}<p class="notice" role="alert">Browser storage is unavailable. Export a backup to keep this draft.</p>{/if}
+    {#if notice}<p class="notice" role="alert">{notice}</p>{/if}
+    {#if conflict}<button onclick={reloadSaved}>Reload saved draft</button>{/if}
+    {#if unreadableRaw !== null}<button onclick={() => download(unreadableRaw!, 'unreadable-invoice.txt', 'text/plain')}>Download unreadable raw data</button>{/if}
+  </div>
+  <div class="paper-shell"><InvoicePaper {draft} {amounts} editable onEdit={openPaperEditor} {onAdd} {onRemove} /></div>
   {#if editTarget}<InvoiceEdit target={editTarget} {draft} {edits} {onField} {onItem} onClose={closeEditor} />{/if}
+  {#if settingsOpen}
+    <button class="settings-backdrop" aria-label="Dismiss settings overlay" tabindex="-1" onclick={closeSettings}></button>
+    <div id="invoice-settings" class="settings-panel" role="dialog" aria-label="Invoice settings" tabindex="-1" bind:this={settingsPanel} onkeydown={event => { if (event.key === 'Escape') closeSettings() }}>
+      <div class="settings-heading"><div><p>WORKSPACE</p><h2>Settings</h2></div><button type="button" aria-label="Close settings" onclick={closeSettings}>×</button></div>
+      <p class="settings-intro">Invoice defaults</p>
+      <InvoiceEdit target={currencyTarget} {draft} {edits} {onField} {onItem} onClose={closeEditor} embedded />
+      <InvoiceEdit target={taxTarget} {draft} {edits} {onField} {onItem} onClose={closeEditor} embedded />
+    </div>
+  {/if}
 </main>
 <div class="print-document">{#if printError}<section class="print-diagnostic"><h1>Cannot print invoice</h1><p>{printError}</p></section>{:else if printable}<InvoicePaper draft={printable.draft} amounts={printable.amounts} />{/if}</div>

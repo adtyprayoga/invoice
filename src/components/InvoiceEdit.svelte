@@ -2,13 +2,14 @@
   import type { InvoiceDraft } from '$lib/model/draft'
   import { editKey, type ActiveEdit, type EditTarget, type InvoiceField, type LineField } from '$lib/state/editor.svelte'
 
-  let { target, draft, edits, onField, onItem, onClose }: {
+  let { target, draft, edits, onField, onItem, onClose, embedded = false }: {
     target: EditTarget
     draft: InvoiceDraft
     edits: Record<string, ActiveEdit>
     onField: (field: InvoiceField, value: string) => boolean | void
     onItem: (id: string, field: LineField, value: string) => void
     onClose: () => void
+    embedded?: boolean
   } = $props()
 
   const labels: Record<InvoiceField | LineField, string> = {
@@ -36,8 +37,8 @@
   }
 </script>
 
-<div class="edit-popover" role="dialog" aria-label="Editor panel" tabindex="-1" onkeydown={event => { if (event.key === 'Escape') onClose() }}>
-  <div class="edit-heading"><strong>{label}</strong><button type="button" aria-label="Close editor" onclick={onClose}>×</button></div>
+<div class="field-editor" class:edit-popover={!embedded} class:settings-field={embedded} role={embedded ? undefined : 'dialog'} aria-label={embedded ? undefined : 'Editor panel'} tabindex="-1" onkeydown={event => { if (!embedded && event.key === 'Escape') onClose() }}>
+  {#if !embedded}<div class="edit-heading"><strong>{label}</strong><button type="button" aria-label="Close editor" onclick={onClose}>×</button></div>{/if}
   {#if field === 'currency'}
     <label>{label}<select aria-label={label} value={committed} onchange={event => { const select = event.currentTarget as HTMLSelectElement; if (onField('currency', select.value) === false) select.value = draft.currency }}><option>IDR</option><option>USD</option><option>JPY</option></select></label>
   {:else if field === 'paymentInstructions' || field === 'notes'}
