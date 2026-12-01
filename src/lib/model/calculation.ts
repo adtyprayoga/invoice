@@ -34,7 +34,7 @@ export function calculateInvoice(draft: InvoiceDraft): InvoiceAmounts {
     id: item.id,
     minor: item.quantity === null || item.unitPrice === null ? null : lineAmount(item.quantity, item.unitPrice, draft.currency),
   }))
-  if (lines.some(line => line.minor === null)) return { lines, subtotal: null, tax: null, total: null }
+  if (lines.length === 0 || lines.some(line => line.minor === null)) return { lines, subtotal: null, tax: null, total: null }
   const subtotal = lines.reduce((sum, line) => sum + line.minor!, 0n)
   const tax = draft.taxRate === null ? 0n : roundRatio(subtotal * decimal(draft.taxRate), 100n * INPUT_UNIT)
   return { lines, subtotal, tax, total: subtotal + tax }
@@ -43,7 +43,13 @@ export function calculateInvoice(draft: InvoiceDraft): InvoiceAmounts {
 export function formatMinor(value: bigint | null, currency: Currency): string {
   if (value === null) return '—'
   const digits = MINOR_DIGITS[currency]
-  return new Intl.NumberFormat(currency === 'IDR' ? 'id-ID' : 'en-US', {
-    style: 'currency', currency, minimumFractionDigits: digits, maximumFractionDigits: digits,
-  }).format(Number(value) / 10 ** digits)
+  const scale = 10n ** BigInt(digits)
+  const negative = value < 0n
+  const absolute = negative ? -value : value
+  const whole = absolute / scale
+  const fraction = digits ? (absolute % scale).toString().padStart(digits, '0') : ''
+  const locale = currency === 'IDR' ? 'id-ID' : 'en-US'
+  const grouped = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(whole)
+  const symbol = currency === 'IDR' ? 'Rp ' : currency === 'JPY' ? '¥' : '$'
+  return `${negative ? '-' : ''}${symbol}${grouped}${fraction ? `${currency === 'IDR' ? ',' : '.'}${fraction}` : ''}`
 }

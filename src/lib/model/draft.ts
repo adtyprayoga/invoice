@@ -56,8 +56,8 @@ export function validDate(value: unknown): value is string | null {
   return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value
 }
 
-function nullableText(value: unknown, max = 5000): boolean {
-  return value === null || (typeof value === 'string' && value.length <= max)
+function nullableText(value: unknown): value is string | null {
+  return value === null || typeof value === 'string'
 }
 
 export function parseDraft(input: unknown): Result<InvoiceDraft> {
@@ -91,5 +91,19 @@ export function parseDraft(input: unknown): Result<InvoiceDraft> {
   if (parseDecimal(value.taxRate) === undefined) fail('taxRate', 'Invalid decimal')
   if (typeof value.paymentInstructions !== 'string' || typeof value.notes !== 'string') fail('notes', 'Expected text')
   if (issues.length) return { ok: false, issues }
-  return { ok: true, value: structuredClone(input) as InvoiceDraft }
+  const seller = value.seller as Party
+  const client = value.client as Party
+  return { ok: true, value: {
+    version: 1,
+    invoiceNumber: value.invoiceNumber as string,
+    issueDate: value.issueDate as string | null,
+    dueDate: value.dueDate as string | null,
+    currency: value.currency as Currency,
+    seller: { name: seller.name, contact: seller.contact, address: seller.address },
+    client: { name: client.name, contact: client.contact, address: client.address },
+    items: (value.items as InvoiceLine[]).map(item => ({ id: item.id, description: item.description, quantity: item.quantity, unitPrice: item.unitPrice })),
+    taxRate: value.taxRate as string | null,
+    paymentInstructions: value.paymentInstructions as string,
+    notes: value.notes as string,
+  } }
 }

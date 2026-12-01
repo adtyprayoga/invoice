@@ -1,0 +1,220 @@
+import { chromium, type Browser, type Page } from 'playwright-core'
+import { execFileSync, spawn } from 'node:child_process'
+import { createServer } from 'node:net'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { newDraft, type InvoiceDraft } from '../src/lib/model/draft'
+
+const executablePath = execFileSync('which', [process.env.CHROMIUM ?? 'chromium'], { encoding: 'utf8' }).trim()
+for (const tool of ['pdfinfo', 'pdftotext']) execFileSync('which', [tool], { stdio: 'pipe' })
+const artifacts = await mkdtemp(join(tmpdir(), 'invoice-browser-'))
+const port = await new Promise<number>((resolve, reject) => {
+  const server = createServer()
+  server.once('error', reject)
+  server.listen(0, '127.0.0.1', () => { const address = server.address(); if (typeof address === 'object' && address) resolve(address.port); server.close() })
+})
+const server = spawn('bun', ['run', 'dev', '--', '--port', String(port), '--strictPort'], { cwd: process.cwd(), detached: true, stdio: 'ignore' })
+const url = `http://127.0.0.1:${port}/`
+let browser: Browser | undefined
+const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+async function edit(page: Page, label: string, value: string, index?: number, keepOpen = false) {
+  await page.getByRole('button', { name: `Edit ${label}${index ? ` ${index}` : ''}`, exact: true }).click()
+  await page.getByLabel(label, { exact: true }).fill(value)
+  if (!keepOpen) await page.getByRole('button', { name: 'Close editor', exact: true }).click()
+}
+function fixture(): InvoiceDraft {
+  return { ...newDraft(), invoiceNumber: 'EXACT-001', issueDate: '2026-12-01', currency: 'USD',
+    seller: { name: 'Ada Studio', contact: null, address: null }, client: { name: 'Client Co', contact: null, address: null },
+    items: [{ id: 'exact-row', description: 'Exact amount', quantity: '999999', unitPrice: '9999999999.99' }] }
+}
+async function seed(page: Page, draft: InvoiceDraft) {
+  await page.goto(url)
+  await page.evaluate(value => localStorage.setItem('single-invoice:draft:v1', JSON.stringify(value)), draft)
+  await page.reload()
+}
+async function waitSaved(page: Page, expected: { invoiceNumber: string; quantity?: string; unitPrice?: string }) {
+  await page.waitForFunction(want => {
+    const raw = localStorage.getItem('single-invoice:draft:v1')
+    if (!raw) return false
+    const value = JSON.parse(raw)
+    return value.invoiceNumber === want.invoiceNumber && (!want.quantity || value.items[0]?.quantity === want.quantity) && (!want.unitPrice || value.items[0]?.unitPrice === want.unitPrice)
+  }, expected)
+}
+function pdfText(path: string): string { return execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' }) }
+function normalized(text: string): string { return text.replace(/\s+/g, ' ').trim() }
+function pageCount(path: string): number {
+  const info = execFileSync('pdfinfo', [path], { encoding: 'utf8' })
+  if (!info.includes('(A4)')) throw new Error(`Non-A4 output: ${info}`)
+  const match = info.match(/^Pages:\s+(\d+)$/m)
+  if (!match || Number(match[1]) < 1) throw new Error(`Invalid page count: ${info}`)
+  return Number(match[1])
+}
+
+async function checkExactAndScreen(browser: Browser) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  await page.goto(url)
+  await page.getByRole('button', { name: 'Edit Currency', exact: true }).click()
+  await page.getByLabel('Currency', { exact: true }).selectOption('USD')
+  for (const [label, value] of [['Invoice number', 'EXACT-001'], ['Issue date', '2026-12-01'], ['Seller name', 'Ada Studio'], ['Client name', 'Client Co'], ['Description', 'Exact amount'], ['Quantity', '999999'], ['Unit price', '9999999999.99']] as const) {
+    await edit(page, label, value, ['Description', 'Quantity', 'Unit price'].includes(label) ? 1 : undefined)
+  }
+  await waitSaved(page, { invoiceNumber: 'EXACT-001', quantity: '999999', unitPrice: '9999999999.99' })
+  await page.reload()
+  const exact = '$9,999,989,999,990,000.01'
+  if (!normalized(await page.getByTestId('subtotal').innerText()).endsWith(exact)) throw new Error('Preview lost exact minor units')
+  if (await page.locator('.invoice-paper table').count() !== 1) throw new Error('Duplicate paper table')
+  const path = join(artifacts, 'exact.pdf')
+  await page.pdf({ path, preferCSSPageSize: true })
+  const text = normalized(pdfText(path))
+  if (!text.includes(`Subtotal ${exact}`) || !text.includes(`Total ${exact}`)) throw new Error(`PDF exact label/value mismatch: ${text}`)
+  await edit(page, 'Unit price', '1..5', 1, true)
+  const invalid = join(artifacts, 'invalid-open.pdf')
+  await page.pdf({ path: invalid, preferCSSPageSize: true })
+  const invalidText = pdfText(invalid)
+  if (!invalidText.includes('Cannot print invoice') || !invalidText.includes('Unit price is invalid') || invalidText.includes('EXACT-001')) throw new Error('Open invalid field did not produce native-print diagnostic')
+  await page.close()
+
+  const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  await seed(mobile, fixture())
+  if (!await mobile.locator('.invoice-paper table').isVisible() || !await mobile.getByText('$9,999,989,999,990,000.01', { exact: true }).first().isVisible()) throw new Error('Mobile paper hid amounts')
+  await mobile.getByRole('button', { name: 'Edit Unit price 1', exact: true }).click()
+  const sheet = await mobile.getByRole('dialog', { name: 'Editor panel' }).boundingBox()
+  if (!sheet || Math.abs(sheet.y + sheet.height - 844) > 2) throw new Error(`Mobile editor is not a bottom sheet: ${JSON.stringify(sheet)}`)
+  await mobile.close()
+  console.log('exact preview/PDF cents, single paper, mobile amounts/sheet, invalid native print: OK')
+}
+
+async function checkEditsAndStorage(browser: Browser) {
+  const page = await browser.newPage()
+  const twoRows = { ...fixture(), items: [fixture().items[0]!, { id: 'second', description: 'Second', quantity: '1', unitPrice: '1' }] }
+  await seed(page, twoRows)
+  await edit(page, 'Unit price', '1..5', 2)
+  await page.getByRole('button', { name: 'Remove line 2', exact: true }).click()
+  await page.evaluate(() => { window.print = () => { document.documentElement.dataset.printed = 'yes' } })
+  await page.getByRole('button', { name: 'Print / Save PDF' }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.printed === 'yes')
+
+  page.once('dialog', dialog => dialog.dismiss())
+  await page.getByRole('button', { name: 'Edit Currency', exact: true }).click()
+  await page.getByLabel('Currency', { exact: true }).selectOption('JPY')
+  if (await page.getByLabel('Currency', { exact: true }).inputValue() !== 'USD') throw new Error('Rejected currency did not revert')
+  await page.getByRole('button', { name: 'Close editor', exact: true }).click()
+  const long = `seller-${'x'.repeat(5001)}`
+  await edit(page, 'Seller contact', long)
+  await page.waitForFunction(value => JSON.parse(localStorage.getItem('single-invoice:draft:v1')!).seller.contact === value, long)
+  await page.reload()
+  await page.getByRole('button', { name: 'Edit Seller contact', exact: true }).click()
+  if (await page.getByLabel('Seller contact', { exact: true }).inputValue() !== long) throw new Error('Long editor value did not round-trip')
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export JSON' }).click()
+  const backup = join(artifacts, 'backup.json')
+  await (await downloadPromise).saveAs(backup)
+  const clean = await browser.newContext({ acceptDownloads: true })
+  const restored = await clean.newPage()
+  await restored.goto(url)
+  restored.once('dialog', dialog => dialog.accept())
+  await restored.getByLabel('Restore JSON backup').setInputFiles(backup)
+  await waitSaved(restored, { invoiceNumber: 'EXACT-001' })
+  await clean.close()
+  await page.close()
+
+  const denied = await browser.newContext()
+  await denied.addInitScript(() => Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('Denied', 'SecurityError') } }))
+  const blocked = await denied.newPage()
+  await blocked.goto(url)
+  await blocked.getByRole('alert').filter({ hasText: 'Browser storage is unavailable' }).waitFor()
+  await edit(blocked, 'Invoice number', 'EDITABLE-WITHOUT-STORAGE')
+  const blockedDownload = blocked.waitForEvent('download')
+  await blocked.getByRole('button', { name: 'Export JSON' }).click()
+  if (!(await blockedDownload).suggestedFilename().includes('EDITABLE-WITHOUT-STORAGE')) throw new Error('Blocked-storage draft was not exportable')
+  await denied.close()
+  console.log('deleted invalid row, rejected currency, long codec round-trip, backup restore, blocked storage: OK')
+}
+
+async function checkGeneration(browser: Browser) {
+  const context = await browser.newContext()
+  const first = await context.newPage()
+  const second = await context.newPage()
+  await seed(first, { ...fixture(), invoiceNumber: 'BASE' })
+  await second.goto(url)
+  await second.evaluate(() => {
+    ;(window as unknown as { events: string[] }).events = []
+    window.addEventListener('storage', event => { if (event.newValue) (window as unknown as { events: string[] }).events.push(JSON.parse(event.newValue).invoiceNumber) })
+    const locked = new Promise<void>(resolve => { (window as unknown as { release: () => void }).release = resolve })
+    void navigator.locks.request('single-invoice:draft-write', () => locked)
+  })
+  await delay(100)
+  await edit(first, 'Invoice number', 'STALE-1')
+  await edit(first, 'Invoice number', 'STALE-2')
+  await second.evaluate(() => {
+    const value = JSON.parse(localStorage.getItem('single-invoice:draft:v1')!)
+    value.invoiceNumber = 'NEWER'
+    localStorage.setItem('single-invoice:draft:v1', JSON.stringify(value))
+  })
+  await first.getByRole('button', { name: 'Reload saved draft', exact: true }).click()
+  await second.evaluate(() => (window as unknown as { release: () => void }).release())
+  await delay(300)
+  const events = await second.evaluate(() => (window as unknown as { events: string[] }).events)
+  if (events.includes('STALE-1') || events.includes('STALE-2')) throw new Error(`Queued stale snapshots published after reload: ${events}`)
+  const current = await second.evaluate(() => JSON.parse(localStorage.getItem('single-invoice:draft:v1')!).invoiceNumber)
+  if (current !== 'NEWER') throw new Error(`Adopted draft was overwritten: ${current}`)
+  await edit(first, 'Invoice number', 'LEGITIMATE-AFTER-RELOAD')
+  await waitSaved(first, { invoiceNumber: 'LEGITIMATE-AFTER-RELOAD' })
+  await context.close()
+  console.log('generation invalidation inside real Web Lock and legitimate post-reload save: OK')
+}
+
+async function checkMultipage(browser: Browser) {
+  const page = await browser.newPage()
+  const long = 'X'.repeat(300)
+  const draft = { ...fixture(), invoiceNumber: 'PRINT-60', taxRate: '7.5', items: Array.from({ length: 60 }, (_, index) => ({
+    id: `print-${index}`, description: index === 0 ? `ROW-001 ${long}` : `ROW-${String(index + 1).padStart(3, '0')} detailed professional services with a long wrapping description`,
+    quantity: index === 0 ? '2' : '1', unitPrice: index === 0 ? '3' : '1',
+  })) }
+  await seed(page, draft)
+  const path = join(artifacts, 'multipage.pdf')
+  await page.pdf({ path, preferCSSPageSize: true })
+  const pages = pageCount(path)
+  if (pages < 2) throw new Error('Expected multipage invoice')
+  const text = normalized(pdfText(path))
+  for (let row = 1; row <= 60; row++) {
+    const label = `ROW-${String(row).padStart(3, '0')}`
+    if (text.split(label).length - 1 !== 1) throw new Error(`${label} missing or duplicated`)
+  }
+  for (const pair of ['Subtotal $65.00', '$4.88', 'Total $69.88']) if (!text.includes(pair)) throw new Error(`Missing exact totals pair: ${pair}`)
+  if (text.includes('Total $65.00') || text.includes('Subtotal $69.88')) throw new Error('Wrong total attached to label')
+  let totalsPage = 0
+  for (let number = 1; number <= pages; number++) {
+    const pageText = normalized(execFileSync('pdftotext', ['-f', String(number), '-l', String(number), '-layout', path, '-'], { encoding: 'utf8' }))
+    if (!pageText.includes('Description') || !pageText.includes('Amount')) throw new Error(`Missing header on page ${number}`)
+    if (/Print \/ Save PDF|Export JSON|New Invoice/.test(pageText)) throw new Error('Controls leaked into PDF')
+    if (pageText.includes('Total $69.88')) {
+      totalsPage = number
+      if (!pageText.includes('Subtotal $65.00') || !pageText.includes('$4.88')) throw new Error('Totals split across pages')
+    }
+  }
+  if (!totalsPage) throw new Error('No complete totals page')
+  const firstPage = normalized(execFileSync('pdftotext', ['-f', '1', '-l', '1', '-layout', path, '-'], { encoding: 'utf8' }))
+  if (!firstPage.includes('$6.00') || !firstPage.includes('ROW-001')) throw new Error('Unbroken description clipped row values')
+  await page.close()
+  console.log(`A4 ${pages}-page headers, 60 rows, exact grouped totals, 300-character wrapping: OK`)
+}
+
+try {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try { if ((await fetch(url)).ok) break } catch { /* server is starting */ }
+    await delay(50)
+    if (attempt === 99) throw new Error('Owned Vite server did not start')
+  }
+  browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] })
+  await checkExactAndScreen(browser)
+  await checkEditsAndStorage(browser)
+  await checkGeneration(browser)
+  await checkMultipage(browser)
+  console.log(`Browser verification: OK\nArtifacts: ${artifacts}`)
+} finally {
+  await browser?.close()
+  if (server.pid) process.kill(-server.pid, 'SIGTERM')
+}

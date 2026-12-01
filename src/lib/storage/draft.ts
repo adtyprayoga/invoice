@@ -1,4 +1,5 @@
-import { parseDraft, type InvoiceDraft } from '$lib/model/draft'
+import type { InvoiceDraft } from '$lib/model/draft'
+import { decodeDraft, encodeDraft } from '$lib/io/json'
 
 export const DRAFT_KEY = 'single-invoice:draft:v1'
 export type LoadResult =
@@ -7,6 +8,7 @@ export type LoadResult =
   | { status: 'unreadable'; raw: string }
   | { status: 'unavailable' }
 export type SaveResult =
+  | { status: 'obsolete' }
   | { status: 'saved'; raw: string }
   | { status: 'conflict'; raw: string | null }
   | { status: 'unavailable' }
@@ -16,15 +18,16 @@ export function loadDraft(storage: Storage): LoadResult {
     const raw = storage.getItem(DRAFT_KEY)
     if (raw === null) return { status: 'absent', raw: null }
     try {
-      const parsed = parseDraft(JSON.parse(raw))
+      const parsed = decodeDraft(raw)
       return parsed.ok ? { status: 'loaded', raw, draft: parsed.value } : { status: 'unreadable', raw }
     } catch { return { status: 'unreadable', raw } }
   } catch { return { status: 'unavailable' } }
 }
 
-export async function saveDraft(storage: Storage, draft: InvoiceDraft, expectedRaw: string | null): Promise<SaveResult> {
-  const raw = JSON.stringify(draft)
+export async function saveDraft(storage: Storage, draft: InvoiceDraft, expectedRaw: string | null, current: () => boolean = () => true): Promise<SaveResult> {
+  const raw = encodeDraft(draft)
   const write = (): SaveResult => {
+    if (!current()) return { status: 'obsolete' }
     try {
       const current = storage.getItem(DRAFT_KEY)
       if (current !== expectedRaw) return { status: 'conflict', raw: current }

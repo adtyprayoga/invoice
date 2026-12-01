@@ -14,5 +14,5 @@
     "noEmit": true,
     "paths": { "$lib/*": ["./src/lib/*"], "$components/*": ["./src/components/*"] }
   },
-  "include": ["src/**/*.ts", "src/**/*.svelte", "*.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.svelte", "scripts/**/*.ts", "*.config.ts"]
 }

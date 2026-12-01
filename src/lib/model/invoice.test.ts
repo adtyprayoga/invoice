@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateInvoice } from './calculation'
+import { calculateInvoice, formatMinor } from './calculation'
 import { newDraft, parseDraft, type InvoiceDraft } from './draft'
 import { preparePrint } from './printable'
 
@@ -35,6 +35,17 @@ describe('invoice calculations', () => {
     const value = draft('USD')
     value.items[0]!.quantity = null
     expect(calculateInvoice(value).total).toBeNull()
+  })
+
+  it('does not calculate totals for zero rows', () => {
+    const value = draft('USD')
+    value.items = []
+    const amounts = calculateInvoice(value)
+    expect([amounts.subtotal, amounts.tax, amounts.total]).toEqual([null, null, null])
+  })
+
+  it('formats exact minor units beyond the Number precision boundary', () => {
+    expect(formatMinor(999999999999999993n, 'USD')).toBe('$9,999,999,999,999,999.93')
   })
 })
 

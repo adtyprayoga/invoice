@@ -1,47 +1,49 @@
 <script lang="ts">
   import type { InvoiceDraft } from '$lib/model/draft'
+  import { editKey, type ActiveEdit, type EditTarget, type InvoiceField, type LineField } from '$lib/state/editor.svelte'
 
-  let { draft, errors, raw, onField, onItem, onAdd, onRemove }: {
+  let { target, draft, edits, onField, onItem, onClose }: {
+    target: EditTarget
     draft: InvoiceDraft
-    errors: Record<string, string>
-    raw: Record<string, string>
-    onField: (field: string, value: string) => void
-    onItem: (id: string, field: 'description' | 'quantity' | 'unitPrice', value: string) => void
-    onAdd: () => void
-    onRemove: (id: string) => void
+    edits: Record<string, ActiveEdit>
+    onField: (field: InvoiceField, value: string) => boolean | void
+    onItem: (id: string, field: LineField, value: string) => void
+    onClose: () => void
   } = $props()
 
-  const input = (handler: (value: string) => void) => (event: Event) => handler((event.currentTarget as HTMLInputElement).value)
+  const labels: Record<InvoiceField | LineField, string> = {
+    invoiceNumber: 'Invoice number', issueDate: 'Issue date', dueDate: 'Due date', currency: 'Currency',
+    'seller.name': 'Seller name', 'seller.contact': 'Seller contact', 'seller.address': 'Seller address',
+    'client.name': 'Client name', 'client.contact': 'Client contact', 'client.address': 'Client address',
+    taxRate: 'Tax rate', paymentInstructions: 'Payment instructions', notes: 'Notes',
+    description: 'Description', quantity: 'Quantity', unitPrice: 'Unit price',
+  }
+  let field = $derived(target.field)
+  let label = $derived(labels[target.field])
+  let item = $derived(target.scope === 'line' ? draft.items.find(row => row.id === target.id) : undefined)
+  let committed = $derived.by(() => {
+    if (target.scope === 'line') return item?.[target.field] ?? ''
+    if (target.field === 'seller.name' || target.field === 'seller.contact' || target.field === 'seller.address') return draft.seller[target.field.split('.')[1] as 'name' | 'contact' | 'address'] ?? ''
+    if (target.field === 'client.name' || target.field === 'client.contact' || target.field === 'client.address') return draft.client[target.field.split('.')[1] as 'name' | 'contact' | 'address'] ?? ''
+    return draft[target.field] ?? ''
+  })
+  let active = $derived(edits[editKey(target)])
+  let value = $derived(active?.raw ?? String(committed))
+
+  function update(next: string) {
+    if (target.scope === 'line') onItem(target.id, target.field as LineField, next)
+    else onField(target.field as InvoiceField, next)
+  }
 </script>
 
-<div class="invoice-fields">
-  <label>Invoice number<input aria-label="Invoice number" value={draft.invoiceNumber} oninput={input(value => onField('invoiceNumber', value))} /></label>
-  <label>Issue date<input aria-label="Issue date" placeholder="YYYY-MM-DD" value={raw.issueDate ?? draft.issueDate ?? ''} oninput={input(value => onField('issueDate', value))} /></label>
-  <label>Due date<input aria-label="Due date" placeholder="YYYY-MM-DD" value={raw.dueDate ?? draft.dueDate ?? ''} oninput={input(value => onField('dueDate', value))} /></label>
-  <label>Currency<select aria-label="Currency" value={draft.currency} onchange={event => onField('currency', (event.currentTarget as HTMLSelectElement).value)}><option>IDR</option><option>USD</option><option>JPY</option></select></label>
+<div class="edit-popover" role="dialog" aria-label="Editor panel" tabindex="-1" onkeydown={event => { if (event.key === 'Escape') onClose() }}>
+  <div class="edit-heading"><strong>{label}</strong><button type="button" aria-label="Close editor" onclick={onClose}>×</button></div>
+  {#if field === 'currency'}
+    <label>{label}<select aria-label={label} value={committed} onchange={event => { const select = event.currentTarget as HTMLSelectElement; if (onField('currency', select.value) === false) select.value = draft.currency }}><option>IDR</option><option>USD</option><option>JPY</option></select></label>
+  {:else if field === 'paymentInstructions' || field === 'notes'}
+    <label>{label}<textarea aria-label={label} {value} oninput={event => update((event.currentTarget as HTMLTextAreaElement).value)}></textarea></label>
+  {:else}
+    <label>{label}<input aria-label={label} {value} placeholder={field === 'issueDate' || field === 'dueDate' ? 'YYYY-MM-DD' : ''} inputmode={field === 'quantity' || field === 'unitPrice' || field === 'taxRate' ? 'decimal' : 'text'} oninput={event => update((event.currentTarget as HTMLInputElement).value)} /></label>
+  {/if}
+  {#if active}<p class="field-error">{active.error}</p>{/if}
 </div>
-{#each ['issueDate', 'dueDate'] as field (field)}{#if errors[field]}<p class="field-error">{errors[field]}</p>{/if}{/each}
-<div class="parties">
-  <label>Seller name<input aria-label="Seller name" value={draft.seller.name} oninput={input(value => onField('seller.name', value))} /></label>
-  <label>Client name<input aria-label="Client name" value={draft.client.name} oninput={input(value => onField('client.name', value))} /></label>
-  <label>Seller contact<input aria-label="Seller contact" value={draft.seller.contact ?? ''} oninput={input(value => onField('seller.contact', value))} /></label>
-  <label>Client contact<input aria-label="Client contact" value={draft.client.contact ?? ''} oninput={input(value => onField('client.contact', value))} /></label>
-  <label>Seller address<input aria-label="Seller address" value={draft.seller.address ?? ''} oninput={input(value => onField('seller.address', value))} /></label>
-  <label>Client address<input aria-label="Client address" value={draft.client.address ?? ''} oninput={input(value => onField('client.address', value))} /></label>
-</div>
-<div class="rows">
-  {#each draft.items as item (item.id)}
-    <div class="edit-row">
-      <label>Description<input aria-label="Description" value={item.description} oninput={input(value => onItem(item.id, 'description', value))} /></label>
-      <label>Quantity<input aria-label="Quantity" inputmode="decimal" value={raw[`${item.id}.quantity`] ?? item.quantity ?? ''} oninput={input(value => onItem(item.id, 'quantity', value))} /></label>
-      <label>Unit price<input aria-label="Unit price" inputmode="decimal" value={raw[`${item.id}.unitPrice`] ?? item.unitPrice ?? ''} oninput={input(value => onItem(item.id, 'unitPrice', value))} /></label>
-      {#each ['quantity', 'unitPrice'] as field (field)}{#if errors[`${item.id}.${field}`]}<p class="field-error">{errors[`${item.id}.${field}`]}</p>{/if}{/each}
-      <button type="button" class="row-action" aria-label={`Remove ${item.description || 'line'}`} onclick={() => onRemove(item.id)}>Remove</button>
-    </div>
-  {/each}
-</div>
-<button type="button" class="row-action" onclick={onAdd}>Add line</button>
-<label>Tax rate (%)<input aria-label="Tax rate" inputmode="decimal" value={raw.taxRate ?? draft.taxRate ?? ''} oninput={input(value => onField('taxRate', value))} /></label>
-{#if errors.taxRate}<p class="field-error">{errors.taxRate}</p>{/if}
-<label>Payment instructions<textarea aria-label="Payment instructions" value={draft.paymentInstructions} oninput={event => onField('paymentInstructions', (event.currentTarget as HTMLTextAreaElement).value)}></textarea></label>
-<label>Notes<textarea aria-label="Notes" value={draft.notes} oninput={event => onField('notes', (event.currentTarget as HTMLTextAreaElement).value)}></textarea></label>

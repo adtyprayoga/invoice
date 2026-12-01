@@ -9,7 +9,8 @@
     "preview": "vite preview --host 127.0.0.1",
     "type-check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "verify:print": "bun scripts/verify-print.ts"
+    "verify:browser": "bun scripts/verify-browser.ts",
+    "verify:print": "bun scripts/verify-browser.ts"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.1",
