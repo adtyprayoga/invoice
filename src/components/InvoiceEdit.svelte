@@ -1,12 +1,14 @@
 <script lang="ts">
   import type { InvoiceDraft } from '$lib/model/draft'
 
-  let { draft, errors, raw, onField, onItem }: {
+  let { draft, errors, raw, onField, onItem, onAdd, onRemove }: {
     draft: InvoiceDraft
     errors: Record<string, string>
     raw: Record<string, string>
     onField: (field: string, value: string) => void
     onItem: (id: string, field: 'description' | 'quantity' | 'unitPrice', value: string) => void
+    onAdd: () => void
+    onRemove: (id: string) => void
   } = $props()
 
   const input = (handler: (value: string) => void) => (event: Event) => handler((event.currentTarget as HTMLInputElement).value)
@@ -30,9 +32,11 @@
       <label>Quantity<input aria-label="Quantity" inputmode="decimal" value={raw[`${item.id}.quantity`] ?? item.quantity ?? ''} oninput={input(value => onItem(item.id, 'quantity', value))} /></label>
       <label>Unit price<input aria-label="Unit price" inputmode="decimal" value={raw[`${item.id}.unitPrice`] ?? item.unitPrice ?? ''} oninput={input(value => onItem(item.id, 'unitPrice', value))} /></label>
       {#each ['quantity', 'unitPrice'] as field (field)}{#if errors[`${item.id}.${field}`]}<p class="field-error">{errors[`${item.id}.${field}`]}</p>{/if}{/each}
+      <button type="button" class="row-action" aria-label={`Remove ${item.description || 'line'}`} onclick={() => onRemove(item.id)}>Remove</button>
     </div>
   {/each}
 </div>
+<button type="button" class="row-action" onclick={onAdd}>Add line</button>
 <label>Tax rate (%)<input aria-label="Tax rate" inputmode="decimal" value={raw.taxRate ?? draft.taxRate ?? ''} oninput={input(value => onField('taxRate', value))} /></label>
 {#if errors.taxRate}<p class="field-error">{errors.taxRate}</p>{/if}
 <label>Payment instructions<textarea aria-label="Payment instructions" value={draft.paymentInstructions} oninput={event => onField('paymentInstructions', (event.currentTarget as HTMLTextAreaElement).value)}></textarea></label>

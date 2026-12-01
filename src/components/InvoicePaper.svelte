@@ -3,7 +3,7 @@
   import type { InvoiceDraft } from '$lib/model/draft'
   import InvoiceEdit from './InvoiceEdit.svelte'
 
-  let { draft, amounts, editable = false, errors = {}, raw = {}, onField = () => {}, onItem = () => {} }: {
+  let { draft, amounts, editable = false, errors = {}, raw = {}, onField = () => {}, onItem = () => {}, onAdd = () => {}, onRemove = () => {} }: {
     draft: InvoiceDraft
     amounts: InvoiceAmounts
     editable?: boolean
@@ -11,12 +11,14 @@
     raw?: Record<string, string>
     onField?: (field: string, value: string) => void
     onItem?: (id: string, field: 'description' | 'quantity' | 'unitPrice', value: string) => void
+    onAdd?: () => void
+    onRemove?: (id: string) => void
   } = $props()
 </script>
 
 <article class="invoice-paper">
   {#if editable}
-    <InvoiceEdit {draft} {errors} {raw} {onField} {onItem} />
+    <InvoiceEdit {draft} {errors} {raw} {onField} {onItem} {onAdd} {onRemove} />
   {:else}
     <header><div><p>INVOICE</p><h1>{draft.invoiceNumber}</h1></div><div><strong>{draft.seller.name}</strong><p>Bill to: {draft.client.name}</p></div></header>
     <dl class="dates"><div><dt>Issue date</dt><dd>{draft.issueDate}</dd></div>{#if draft.dueDate}<div><dt>Due date</dt><dd>{draft.dueDate}</dd></div>{/if}</dl>
