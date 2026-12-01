@@ -20,7 +20,7 @@
   {#if editable}
     <InvoiceEdit {draft} {errors} {raw} {onField} {onItem} {onAdd} {onRemove} />
   {:else}
-    <header><div><p>INVOICE</p><h1>{draft.invoiceNumber}</h1></div><div><strong>{draft.seller.name}</strong><p>Bill to: {draft.client.name}</p></div></header>
+    <header><div><p>INVOICE</p><h1>{draft.invoiceNumber}</h1></div><div><strong>{draft.seller.name}</strong>{#if draft.seller.contact}<p>{draft.seller.contact}</p>{/if}{#if draft.seller.address}<p>{draft.seller.address}</p>{/if}<p>Bill to: {draft.client.name}</p>{#if draft.client.contact}<p>{draft.client.contact}</p>{/if}{#if draft.client.address}<p>{draft.client.address}</p>{/if}</div></header>
     <dl class="dates"><div><dt>Issue date</dt><dd>{draft.issueDate}</dd></div>{#if draft.dueDate}<div><dt>Due date</dt><dd>{draft.dueDate}</dd></div>{/if}</dl>
   {/if}
   <table>

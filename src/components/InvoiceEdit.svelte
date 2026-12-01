@@ -24,6 +24,10 @@
 <div class="parties">
   <label>Seller name<input aria-label="Seller name" value={draft.seller.name} oninput={input(value => onField('seller.name', value))} /></label>
   <label>Client name<input aria-label="Client name" value={draft.client.name} oninput={input(value => onField('client.name', value))} /></label>
+  <label>Seller contact<input aria-label="Seller contact" value={draft.seller.contact ?? ''} oninput={input(value => onField('seller.contact', value))} /></label>
+  <label>Client contact<input aria-label="Client contact" value={draft.client.contact ?? ''} oninput={input(value => onField('client.contact', value))} /></label>
+  <label>Seller address<input aria-label="Seller address" value={draft.seller.address ?? ''} oninput={input(value => onField('seller.address', value))} /></label>
+  <label>Client address<input aria-label="Client address" value={draft.client.address ?? ''} oninput={input(value => onField('client.address', value))} /></label>
 </div>
 <div class="rows">
   {#each draft.items as item (item.id)}
