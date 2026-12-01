@@ -1,0 +1,10 @@
+@media print {
+  @page { size: A4; margin: 16mm; }
+  html, body { background: white; }
+  .app-shell { display: none !important; }
+  .print-document { display: block; }
+  .invoice-paper { margin: 0; padding: 0; box-shadow: none; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  .totals { break-inside: avoid; }
+}
