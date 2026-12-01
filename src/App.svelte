@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { flushSync } from 'svelte'
   import InvoicePaper from '$components/InvoicePaper.svelte'
   import { calculateInvoice } from '$lib/model/calculation'
   import { newDraft, parseDecimal, validDate, type Currency, type InvoiceDraft } from '$lib/model/draft'
@@ -15,6 +15,7 @@
   let raw = $state<Record<string, string>>({})
   let notice = $state(loaded.status === 'unreadable' ? 'The saved draft is unreadable. Its raw data has been preserved.' : '')
   let printable = $state<PrintableInvoice | null>(null)
+  let printError = $state('')
   let conflict = $state(false)
   let unreadableRaw = $state(loaded.status === 'unreadable' ? loaded.raw : null)
   let saveChain: Promise<void> = Promise.resolve()
@@ -127,19 +128,27 @@
     notice = 'Reloaded the saved draft.'
   }
 
-  async function printInvoice() {
+  function nativePrint() {
+    printable = null
+    printError = ''
     const active = Object.values(errors)[0]
-    if (active) { notice = active; return }
-    const result = preparePrint(draft)
-    if (!result.ok) { notice = result.issues.map(issue => issue.message).join(' '); return }
-    notice = ''
-    printable = result.value
-    await tick()
-    window.print()
+    if (active) printError = active
+    else {
+      const result = preparePrint(draft)
+      if (result.ok) printable = result.value
+      else printError = result.issues.map(issue => issue.message).join(' ')
+    }
+    flushSync()
+  }
+
+  function printInvoice() {
+    nativePrint()
+    notice = printError
+    if (printable) window.print()
   }
 </script>
 
-<svelte:window onstorage={onStorage} />
+<svelte:window onstorage={onStorage} onbeforeprint={nativePrint} />
 <svelte:head><title>{draft.invoiceNumber || 'New invoice'}</title></svelte:head>
 <main class="app-shell">
   <nav class="toolbar" aria-label="Invoice actions">
@@ -151,4 +160,4 @@
   {#if unreadableRaw !== null}<button onclick={() => download(unreadableRaw!, 'unreadable-invoice.txt', 'text/plain')}>Download unreadable raw data</button>{/if}
   <div class="editor-sheet"><InvoicePaper {draft} {amounts} editable {errors} {raw} {onField} {onItem} {onAdd} {onRemove} /></div>
 </main>
-<div class="print-document">{#if printable}<InvoicePaper draft={printable.draft} amounts={printable.amounts} />{/if}</div>
+<div class="print-document">{#if printError}<section class="print-diagnostic"><h1>Cannot print invoice</h1><p>{printError}</p></section>{:else if printable}<InvoicePaper draft={printable.draft} amounts={printable.amounts} />{/if}</div>

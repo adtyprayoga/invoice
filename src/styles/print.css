@@ -4,6 +4,8 @@
   .app-shell { display: none !important; }
   .print-document { display: block; }
   .invoice-paper { margin: 0; padding: 0; box-shadow: none; }
+  .print-document .invoice-paper > table { display: table; }
+  .print-diagnostic { font-family: ui-sans-serif, system-ui, sans-serif; }
   thead { display: table-header-group; }
   tr { break-inside: avoid; }
   .totals { break-inside: avoid; }
