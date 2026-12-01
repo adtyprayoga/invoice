@@ -1,22 +1,28 @@
-import { cleanup, render, screen } from '@testing-library/svelte'
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.svelte'
 
-async function enterPrintableInvoice(user: ReturnType<typeof userEvent.setup>) {
+type User = ReturnType<typeof userEvent.setup>
+async function edit(user: User, label: string, value: string, index?: number) {
+  await user.click(screen.getByRole('button', { name: `Edit ${label}${index ? ` ${index}` : ''}` }))
+  await user.type(screen.getByLabelText(label), value)
+}
+async function enterPrintableInvoice(user: User) {
+  await user.click(screen.getByRole('button', { name: 'Edit Currency' }))
   await user.selectOptions(screen.getByLabelText('Currency'), 'USD')
-  await user.type(screen.getByLabelText('Invoice number'), 'INV-100')
-  await user.type(screen.getByLabelText('Issue date'), '2026-12-01')
-  await user.type(screen.getByLabelText('Seller name'), 'Ada Studio')
-  await user.type(screen.getByLabelText('Client name'), 'Client Co')
-  await user.type(screen.getByLabelText('Description'), 'Design')
-  await user.type(screen.getByLabelText('Quantity'), '2')
-  await user.type(screen.getByLabelText('Unit price'), '12.50')
+  await edit(user, 'Invoice number', 'INV-100')
+  await edit(user, 'Issue date', '2026-12-01')
+  await edit(user, 'Seller name', 'Ada Studio')
+  await edit(user, 'Client name', 'Client Co')
+  await edit(user, 'Description', 'Design', 1)
+  await edit(user, 'Quantity', '2', 1)
+  await edit(user, 'Unit price', '12.50', 1)
 }
 
 describe('invoice editor', () => {
   beforeEach(() => localStorage.clear())
-  afterEach(cleanup)
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
   it('restores a valid edit and refuses to print an invalid active price', async () => {
     const user = userEvent.setup()
@@ -29,27 +35,27 @@ describe('invoice editor', () => {
 
     render(App)
     expect(await screen.findByTestId('total')).toHaveTextContent('$25.00')
+    await user.click(screen.getByRole('button', { name: 'Edit Unit price 1' }))
     await user.clear(screen.getByLabelText('Unit price'))
     await user.type(screen.getByLabelText('Unit price'), '1..5')
     await user.click(screen.getByRole('button', { name: 'Print / Save PDF' }))
     expect(print).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent('Unit price')
-    vi.unstubAllGlobals()
   })
 
   it('edits and restores optional party contact details and addresses', async () => {
     const user = userEvent.setup()
     const first = render(App)
-    await user.type(screen.getByLabelText('Seller contact'), 'billing@seller.test')
-    await user.type(screen.getByLabelText('Seller address'), '1 Seller Road')
-    await user.type(screen.getByLabelText('Client contact'), 'accounts@client.test')
-    await user.type(screen.getByLabelText('Client address'), '2 Client Avenue')
+    await edit(user, 'Seller contact', 'billing@seller.test')
+    await edit(user, 'Seller address', '1 Seller Road')
+    await edit(user, 'Client contact', 'accounts@client.test')
+    await edit(user, 'Client address', '2 Client Avenue')
     first.unmount()
     render(App)
-    expect(await screen.findByLabelText('Seller contact')).toHaveValue('billing@seller.test')
-    expect(screen.getByLabelText('Seller address')).toHaveValue('1 Seller Road')
-    expect(screen.getByLabelText('Client contact')).toHaveValue('accounts@client.test')
-    expect(screen.getByLabelText('Client address')).toHaveValue('2 Client Avenue')
+    for (const [label, value] of [['Seller contact', 'billing@seller.test'], ['Seller address', '1 Seller Road'], ['Client contact', 'accounts@client.test'], ['Client address', '2 Client Avenue']] as const) {
+      await user.click(screen.getByRole('button', { name: `Edit ${label}` }))
+      expect(screen.getByLabelText(label)).toHaveValue(value)
+    }
   })
 
   it('keeps added rows in order and removes them from restored totals', async () => {
@@ -57,18 +63,72 @@ describe('invoice editor', () => {
     const first = render(App)
     await enterPrintableInvoice(user)
     await user.click(screen.getByRole('button', { name: 'Add line' }))
-    await user.type(screen.getAllByLabelText('Description')[1]!, 'Second')
-    await user.type(screen.getAllByLabelText('Quantity')[1]!, '1')
-    await user.type(screen.getAllByLabelText('Unit price')[1]!, '5')
+    await edit(user, 'Description', 'Second', 2)
+    await edit(user, 'Quantity', '1', 2)
+    await edit(user, 'Unit price', '5', 2)
     first.unmount()
     const second = render(App)
-    expect((await screen.findAllByLabelText('Description')).map(input => (input as HTMLInputElement).value)).toEqual(['Design', 'Second'])
+    expect(await screen.findByRole('button', { name: 'Edit Description 2' })).toHaveTextContent('Second')
     expect(screen.getByTestId('total')).toHaveTextContent('$30.00')
-    await user.click(screen.getByRole('button', { name: 'Remove Second' }))
+    await user.click(screen.getByRole('button', { name: 'Remove line 2' }))
     expect(screen.getByTestId('total')).toHaveTextContent('$25.00')
     second.unmount()
     render(App)
-    expect(screen.getAllByLabelText('Description')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Edit Description 2' })).not.toBeInTheDocument()
+  })
+
+  it('clears invalid input with its deleted row', async () => {
+    const user = userEvent.setup()
+    const print = vi.fn()
+    vi.stubGlobal('print', print)
+    render(App)
+    await enterPrintableInvoice(user)
+    await user.click(screen.getByRole('button', { name: 'Add line' }))
+    await edit(user, 'Unit price', '1..5', 2)
+    await user.click(screen.getByRole('button', { name: 'Remove line 2' }))
+    await user.click(screen.getByRole('button', { name: 'Print / Save PDF' }))
+    expect(print).toHaveBeenCalledOnce()
+  })
+
+  it('restores editor-produced long contact values', async () => {
+    const user = userEvent.setup()
+    const contact = `seller-${'x'.repeat(5001)}`
+    const first = render(App)
+    await user.click(screen.getByRole('button', { name: 'Edit Seller contact' }))
+    await fireEvent.input(screen.getByLabelText('Seller contact'), { target: { value: contact } })
+    first.unmount()
+    render(App)
+    await user.click(await screen.findByRole('button', { name: 'Edit Seller contact' }))
+    expect(screen.getByLabelText('Seller contact')).toHaveValue(contact)
+  })
+
+  it('reverts the currency control when the change is rejected', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    render(App)
+    await edit(user, 'Unit price', '1', 1)
+    await user.click(screen.getByRole('button', { name: 'Edit Currency' }))
+    await user.selectOptions(screen.getByLabelText('Currency'), 'USD')
+    expect(screen.getByLabelText('Currency')).toHaveValue('IDR')
+  })
+
+  it('stays editable and reports blocked storage when the localStorage getter throws', async () => {
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => { throw new DOMException('Blocked', 'SecurityError') })
+    const user = userEvent.setup()
+    render(App)
+    expect(screen.getByRole('alert')).toHaveTextContent('Browser storage is unavailable')
+    await edit(user, 'Invoice number', 'UNSAVED-BUT-EDITABLE')
+    expect(screen.getByLabelText('Invoice number')).toHaveValue('UNSAVED-BUT-EDITABLE')
+    expect(screen.getByRole('button', { name: 'Export JSON' })).toBeEnabled()
+  })
+
+  it('shows no totals after the only row is removed', async () => {
+    const user = userEvent.setup()
+    render(App)
+    await user.click(screen.getByRole('button', { name: 'Remove line 1' }))
+    expect(screen.getByTestId('subtotal')).toHaveTextContent('—')
+    expect(screen.getByTestId('tax')).toHaveTextContent('—')
+    expect(screen.getByTestId('total')).toHaveTextContent('—')
   })
 
   it('leaves the saved draft unchanged for invalid or canceled imports', async () => {
@@ -86,8 +146,8 @@ describe('invoice editor', () => {
     const valid = new File([JSON.stringify(replacement)], 'valid.json', { type: 'application/json' })
     await user.upload(screen.getByLabelText('Restore JSON backup'), valid)
     expect(confirm).toHaveBeenCalledOnce()
+    await user.click(screen.getByRole('button', { name: 'Edit Invoice number' }))
     expect(screen.getByLabelText('Invoice number')).toHaveValue('INV-100')
     expect(localStorage.getItem('single-invoice:draft:v1')).toBe(before)
-    confirm.mockRestore()
   })
 })

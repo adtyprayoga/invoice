@@ -1,55 +1,72 @@
 <script lang="ts">
   import { flushSync } from 'svelte'
   import InvoicePaper from '$components/InvoicePaper.svelte'
+  import InvoiceEdit from '$components/InvoiceEdit.svelte'
   import { calculateInvoice } from '$lib/model/calculation'
   import { newDraft, parseDecimal, validDate, type Currency, type InvoiceDraft } from '$lib/model/draft'
   import { preparePrint, type PrintableInvoice } from '$lib/model/printable'
-  import { loadDraft, saveDraft, DRAFT_KEY } from '$lib/storage/draft'
+  import { loadDraft, saveDraft, DRAFT_KEY, type LoadResult } from '$lib/storage/draft'
   import { decodeDraft, encodeDraft } from '$lib/io/json'
-  import { addLine, removeLine, replaceDraft } from '$lib/state/editor.svelte'
+  import { addLine, editKey, removeLine, replaceDraft, type ActiveEdit, type EditTarget, type InvoiceField, type LineField } from '$lib/state/editor.svelte'
 
-  const loaded = loadDraft(localStorage)
+  let storage: Storage | null = null
+  try { storage = window.localStorage } catch { storage = null }
+  const loaded: LoadResult = storage ? loadDraft(storage) : { status: 'unavailable' }
   let draft = $state<InvoiceDraft>(loaded.status === 'loaded' ? loaded.draft : newDraft())
   let lastRaw = loaded.status === 'loaded' || loaded.status === 'unreadable' ? loaded.raw : null
-  let errors = $state<Record<string, string>>({})
-  let raw = $state<Record<string, string>>({})
+  let edits = $state<Record<string, ActiveEdit>>({})
+  let editTarget = $state<EditTarget | null>(null)
   let notice = $state(loaded.status === 'unreadable' ? 'The saved draft is unreadable. Its raw data has been preserved.' : '')
   let printable = $state<PrintableInvoice | null>(null)
   let printError = $state('')
   let conflict = $state(false)
   let unreadableRaw = $state(loaded.status === 'unreadable' ? loaded.raw : null)
+  let storageBlocked = $state(!storage || loaded.status === 'unavailable')
+  let generation = 0
   let saveChain: Promise<void> = Promise.resolve()
   let amounts = $derived(calculateInvoice(draft))
 
   function persist() {
-    if (unreadableRaw !== null || loaded.status === 'unavailable' || conflict) return
+    if (!storage || unreadableRaw !== null || conflict) return
+    const ticket = generation
     const snapshot = JSON.parse(JSON.stringify(draft)) as InvoiceDraft
     saveChain = saveChain.then(async () => {
-      const result = await saveDraft(localStorage, snapshot, lastRaw)
+      if (ticket !== generation || !storage) return
+      const result = await saveDraft(storage, snapshot, lastRaw, () => ticket === generation)
+      if (ticket !== generation || result.status === 'obsolete') return
       if (result.status === 'saved') lastRaw = result.raw
-      else if (result.status === 'conflict') { conflict = true; notice = 'A newer draft exists in another tab. Reload it or export your current work before saving.' }
-      else if (result.status === 'unavailable') notice = 'Browser storage is unavailable. Export a backup to keep this draft.'
+      else if (result.status === 'conflict') {
+        generation += 1
+        conflict = true
+        notice = 'A newer draft exists in another tab. Reload it or export your current work before saving.'
+      } else if (result.status === 'unavailable') {
+        storageBlocked = true
+        notice = 'Browser storage is unavailable. Export a backup to keep this draft.'
+      }
     })
   }
 
-  function valid(key: string, message = '') {
-    if (message) errors[key] = message
-    else delete errors[key]
-    if (!message) delete raw[key]
-    errors = { ...errors }
-    raw = { ...raw }
+  function clearEdit(key: string) {
+    delete edits[key]
+    edits = { ...edits }
   }
 
-  function onField(field: string, value: string) {
+  function rejectEdit(target: EditTarget, value: string, error: string) {
+    edits[editKey(target)] = { raw: value, error }
+    edits = { ...edits }
+  }
+
+  function onField(field: InvoiceField, value: string): boolean | void {
+    const target = { scope: 'invoice', field } as EditTarget
     if (field === 'issueDate' || field === 'dueDate' || field === 'taxRate') {
       const parsed = field === 'taxRate' ? parseDecimal(value === '' ? null : value) : (value === '' ? null : value)
-      if (parsed === null) { draft[field] = null; valid(field); persist(); return }
+      if (parsed === null) { draft[field] = null; clearEdit(editKey(target)); persist(); return }
       const okay = field === 'taxRate' ? parsed !== undefined : validDate(parsed)
-      if (!okay || parsed === undefined) { errors[field] = `${field === 'taxRate' ? 'Tax rate' : 'Date'} is invalid`; raw[field] = value; errors = { ...errors }; raw = { ...raw }; return }
+      if (!okay || parsed === undefined) { rejectEdit(target, value, `${field === 'taxRate' ? 'Tax rate' : 'Date'} is invalid`); return }
       if (field === 'taxRate') draft.taxRate = parsed
       else draft[field] = parsed
     } else if (field === 'currency') {
-      if (draft.items.some(item => item.unitPrice !== null) && !window.confirm('Changing currency does not convert amounts. Continue?')) return
+      if (draft.items.some(item => item.unitPrice !== null) && !window.confirm('Changing currency does not convert amounts. Continue?')) return false
       draft.currency = value as Currency
     } else if (field === 'seller.name') draft.seller.name = value
     else if (field === 'client.name') draft.client.name = value
@@ -60,26 +77,31 @@
     else if (field === 'invoiceNumber') draft.invoiceNumber = value
     else if (field === 'paymentInstructions') draft.paymentInstructions = value
     else if (field === 'notes') draft.notes = value
-    valid(field)
+    clearEdit(editKey(target))
     persist()
   }
 
-  function onItem(id: string, field: 'description' | 'quantity' | 'unitPrice', value: string) {
+  function onItem(id: string, field: LineField, value: string) {
     const item = draft.items.find(row => row.id === id)
     if (!item) return
+    const target = { scope: 'line', id, field } as EditTarget
     if (field === 'description') item.description = value
     else {
       const parsed = parseDecimal(value === '' ? null : value)
-      const key = `${id}.${field}`
-      if (parsed === undefined) { errors[key] = `${field === 'unitPrice' ? 'Unit price' : 'Quantity'} is invalid`; raw[key] = value; errors = { ...errors }; raw = { ...raw }; return }
+      if (parsed === undefined) { rejectEdit(target, value, `${field === 'unitPrice' ? 'Unit price' : 'Quantity'} is invalid`); return }
       item[field] = parsed
-      valid(key)
     }
+    clearEdit(editKey(target))
     persist()
   }
 
   function onAdd() { addLine(draft); persist() }
-  function onRemove(id: string) { removeLine(draft, id); persist() }
+  function onRemove(id: string) {
+    removeLine(draft, id)
+    edits = Object.fromEntries(Object.entries(edits).filter(([key]) => !key.startsWith(`${id}.`)))
+    if (editTarget?.scope === 'line' && editTarget.id === id) editTarget = null
+    persist()
+  }
 
   function download(text: string, filename: string, type = 'application/json') {
     const url = URL.createObjectURL(new Blob([text], { type }))
@@ -93,9 +115,10 @@
   function exportDraft() { download(encodeDraft(draft), `${draft.invoiceNumber || 'invoice'}.json`) }
 
   function applyReplacement(next: InvoiceDraft) {
+    generation += 1
     draft = replaceDraft(next)
-    errors = {}
-    raw = {}
+    edits = {}
+    editTarget = null
     conflict = false
     unreadableRaw = null
     printable = null
@@ -120,23 +143,30 @@
 
   function onStorage(event: StorageEvent) {
     if (event.key !== DRAFT_KEY || event.newValue === lastRaw) return
+    generation += 1
     conflict = true
     notice = 'Another tab saved a newer draft. Reload it or export your current work before saving.'
   }
 
   function reloadSaved() {
-    const result = loadDraft(localStorage)
+    if (!storage) return
+    const result = loadDraft(storage)
     if (result.status !== 'loaded') { notice = 'The other tab did not leave a readable saved draft.'; return }
+    generation += 1
     lastRaw = result.raw
-    applyReplacement(result.draft)
+    draft = result.draft
+    edits = {}
+    editTarget = null
+    conflict = false
+    printable = null
     notice = 'Reloaded the saved draft.'
   }
 
   function nativePrint() {
     printable = null
     printError = ''
-    const active = Object.values(errors)[0]
-    if (active) printError = active
+    const active = Object.values(edits)[0]
+    if (active) printError = active.error
     else {
       const result = preparePrint(draft)
       if (result.ok) printable = result.value
@@ -159,9 +189,11 @@
     <strong>Invoice</strong>
     <div class="actions"><button onclick={newInvoice}>New Invoice</button><button onclick={exportDraft}>Export JSON</button><label class="file-action">Restore JSON backup<input type="file" aria-label="Restore JSON backup" accept="application/json,.json" onchange={importDraft} /></label><button onclick={printInvoice}>Print / Save PDF</button></div>
   </nav>
+  {#if storageBlocked}<p class="notice" role="alert">Browser storage is unavailable. Export a backup to keep this draft.</p>{/if}
   {#if notice}<p class="notice" role="alert">{notice}</p>{/if}
   {#if conflict}<button onclick={reloadSaved}>Reload saved draft</button>{/if}
   {#if unreadableRaw !== null}<button onclick={() => download(unreadableRaw!, 'unreadable-invoice.txt', 'text/plain')}>Download unreadable raw data</button>{/if}
-  <div class="editor-sheet"><InvoicePaper {draft} {amounts} editable {errors} {raw} {onField} {onItem} {onAdd} {onRemove} /></div>
+  <div class="paper-shell"><InvoicePaper {draft} {amounts} editable onEdit={target => editTarget = target} {onAdd} {onRemove} /></div>
+  {#if editTarget}<InvoiceEdit target={editTarget} {draft} {edits} {onField} {onItem} onClose={() => editTarget = null} />{/if}
 </main>
 <div class="print-document">{#if printError}<section class="print-diagnostic"><h1>Cannot print invoice</h1><p>{printError}</p></section>{:else if printable}<InvoicePaper draft={printable.draft} amounts={printable.amounts} />{/if}</div>

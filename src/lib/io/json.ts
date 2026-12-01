@@ -1,7 +1,9 @@
 import { parseDraft, type InvoiceDraft, type Result } from '$lib/model/draft'
 
 export function encodeDraft(draft: InvoiceDraft): string {
-  return JSON.stringify(draft, null, 2)
+  const parsed = parseDraft(draft)
+  if (!parsed.ok) throw new Error('Cannot encode an invalid invoice draft')
+  return JSON.stringify(parsed.value)
 }
 
 export function decodeDraft(text: string): Result<InvoiceDraft> {
