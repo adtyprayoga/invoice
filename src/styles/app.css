@@ -1,0 +1,32 @@
+:root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #172033; background: #eef1f5; font-synthesis: none; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, input, select, textarea { font: inherit; }
+.toolbar { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; background: #172033; color: white; }
+.toolbar button { border: 0; border-radius: 6px; padding: 10px 16px; background: #d8ff66; cursor: pointer; }
+.app-shell { max-width: 900px; margin: 0 auto; }
+.notice { background: #fff1c2; padding: 12px 20px; }
+.invoice-paper { background: white; padding: 42px; margin: 24px 0; box-shadow: 0 8px 30px #17203318; }
+.invoice-fields, .parties { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+.invoice-fields { grid-template-columns: repeat(4, 1fr); }
+label { display: grid; gap: 5px; font-size: 12px; font-weight: 650; margin: 8px 0; }
+input, select, textarea { width: 100%; border: 1px solid #cbd2dc; border-radius: 5px; padding: 8px; background: #fff; }
+textarea { min-height: 60px; resize: vertical; }
+.field-error { color: #b42318; font-size: 12px; margin: 0; }
+.edit-row { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 10px; }
+table { width: 100%; border-collapse: collapse; margin-top: 24px; font-size: 13px; }
+th { text-align: left; background: #f0f2f5; }
+th, td { padding: 9px; border-bottom: 1px solid #e3e6ea; vertical-align: top; }
+th:nth-child(n+2), td:nth-child(n+2) { text-align: right; }
+.totals { width: min(360px, 100%); margin: 22px 0 0 auto; }
+.totals div { display: flex; justify-content: space-between; padding: 7px 0; }
+.totals div:last-child { border-top: 2px solid #172033; font-size: 18px; }
+.invoice-paper header { display: flex; justify-content: space-between; }
+.dates { display: flex; gap: 32px; }.dates div { display: flex; gap: 8px; }.dates dt { font-weight: 700; }
+.print-document { display: none; }
+@media (max-width: 650px) {
+  .app-shell { margin: 0; }.invoice-paper { margin: 0; padding: 18px; box-shadow: none; }
+  .editor-sheet { position: fixed; inset: 68px 0 0; overflow: auto; background: white; border-radius: 18px 18px 0 0; }
+  .invoice-fields, .parties, .edit-row { grid-template-columns: 1fr; }
+  .invoice-paper > table { display: none; }
+}
