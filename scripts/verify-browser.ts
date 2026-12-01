@@ -147,6 +147,80 @@ async function checkWorkspace(browser: Browser) {
   console.log('centered A4, wide/tablet/mobile Settings, 320px targets, focus and clean open-settings PDF: OK')
 }
 
+async function checkResponsiveAccessibility(browser: Browser) {
+  const failures: string[] = []
+  async function check(name: string, run: () => Promise<void>) {
+    try { await run() } catch (error) { failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`) }
+  }
+
+  await check('320px Settings keyboard containment', async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 844 } })
+    try {
+      await seed(page, fixture())
+      await openSettings(page)
+      const panel = page.getByRole('dialog', { name: 'Invoice settings' })
+      if (!await panel.evaluate(element => element === document.activeElement)) throw new Error('Settings did not receive initial focus')
+      await page.keyboard.press('Shift+Tab')
+      if (!await panel.evaluate(element => element.contains(document.activeElement))) throw new Error(`Shift+Tab escaped to ${await page.evaluate(() => document.activeElement?.textContent?.trim().slice(0, 40))}`)
+      await page.keyboard.press('Escape')
+      if (await panel.count()) throw new Error('Escape did not close Settings after backward tab')
+      if (!await page.getByRole('button', { name: 'Settings', exact: true }).evaluate(element => element === document.activeElement)) throw new Error('Close did not restore Settings trigger focus')
+    } finally { await page.close() }
+  })
+
+  await check('responsive Settings modality and edit preservation', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    try {
+      await seed(page, fixture())
+      await openSettings(page)
+      const panel = page.getByRole('dialog', { name: 'Invoice settings' })
+      if (await panel.getAttribute('aria-modal')) throw new Error('Wide Settings unexpectedly became modal')
+      await page.getByLabel('Tax rate', { exact: true }).fill('1..5')
+      await page.getByRole('button', { name: /^Edit Notes/ }).evaluate((element: HTMLElement) => element.focus())
+      await page.setViewportSize({ width: 1024, height: 900 })
+      await page.waitForFunction(() => document.querySelector('#invoice-settings')?.contains(document.activeElement))
+      if (await page.getByLabel('Tax rate', { exact: true }).inputValue() !== '1..5') throw new Error('Resize discarded the uncommitted tax edit')
+      const paper = page.locator('.paper-shell')
+      if (!await paper.evaluate(element => element.inert)) throw new Error('Overlay left the paper interactive')
+      await page.getByRole('button', { name: /^Edit Notes/ }).evaluate((element: HTMLElement) => element.focus())
+      if (!await panel.evaluate(element => element.contains(document.activeElement))) throw new Error('Programmatic focus escaped the overlay')
+      await page.keyboard.press('Shift+Tab')
+      if (!await panel.evaluate(element => element.contains(document.activeElement))) throw new Error('Backward tab escaped the resized overlay')
+      await page.getByLabel('Tax rate', { exact: true }).focus()
+      await page.keyboard.press('Tab')
+      if (!await panel.evaluate(element => element.contains(document.activeElement))) throw new Error('Forward tab escaped the resized overlay')
+      await page.keyboard.press('Escape')
+      if (!await page.getByRole('button', { name: 'Settings', exact: true }).evaluate(element => element === document.activeElement)) throw new Error('Responsive overlay close did not restore trigger focus')
+      if (await paper.evaluate(element => element.inert)) throw new Error('Close left the paper inert')
+    } finally { await page.close() }
+  })
+
+  await check('sticky toolbar focus clearance and Backup bounds', async () => {
+    const page = await browser.newPage({ viewport: { width: 1024, height: 500 } })
+    try {
+      await seed(page, fixture())
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      await page.getByRole('button', { name: /^Edit Notes/ }).evaluate((element: HTMLElement) => element.focus({ preventScroll: true }))
+      for (let tab = 0; tab < 12; tab++) {
+        await page.keyboard.press('Shift+Tab')
+        const clearance = await page.evaluate(() => {
+          const focused = document.activeElement?.getBoundingClientRect()
+          const toolbar = document.querySelector('.toolbar')?.getBoundingClientRect()
+          return focused && toolbar ? { name: document.activeElement?.textContent?.trim(), top: focused.top, bottom: focused.bottom, toolbarBottom: toolbar.bottom, viewport: innerHeight } : null
+        })
+        if (!clearance || clearance.top < clearance.toolbarBottom || clearance.bottom > clearance.viewport) throw new Error(`Sticky toolbar obscured backward-tab focus: ${JSON.stringify(clearance)}`)
+      }
+      await page.setViewportSize({ width: 320, height: 844 })
+      await openBackup(page)
+      const menu = await page.locator('.backup-menu').boundingBox()
+      if (!menu || menu.x < 0 || menu.x + menu.width > 320) throw new Error(`Open Backup menu overflowed at 320px: ${JSON.stringify(menu)}`)
+    } finally { await page.close() }
+  })
+
+  if (failures.length) throw new Error(failures.join('\n'))
+  console.log('responsive Settings containment/modality, sticky focus clearance, 320px Backup bounds: OK')
+}
+
 async function checkEditsAndStorage(browser: Browser) {
   const page = await browser.newPage()
   const twoRows = { ...fixture(), items: [fixture().items[0]!, { id: 'second', description: 'Second', quantity: '1', unitPrice: '1' }] }
@@ -275,6 +349,7 @@ try {
   browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] })
   await checkExactAndScreen(browser)
   await checkWorkspace(browser)
+  await checkResponsiveAccessibility(browser)
   await checkEditsAndStorage(browser)
   await checkGeneration(browser)
   await checkMultipage(browser)
