@@ -37,6 +37,21 @@ describe('invoice editor', () => {
     vi.unstubAllGlobals()
   })
 
+  it('edits and restores optional party contact details and addresses', async () => {
+    const user = userEvent.setup()
+    const first = render(App)
+    await user.type(screen.getByLabelText('Seller contact'), 'billing@seller.test')
+    await user.type(screen.getByLabelText('Seller address'), '1 Seller Road')
+    await user.type(screen.getByLabelText('Client contact'), 'accounts@client.test')
+    await user.type(screen.getByLabelText('Client address'), '2 Client Avenue')
+    first.unmount()
+    render(App)
+    expect(await screen.findByLabelText('Seller contact')).toHaveValue('billing@seller.test')
+    expect(screen.getByLabelText('Seller address')).toHaveValue('1 Seller Road')
+    expect(screen.getByLabelText('Client contact')).toHaveValue('accounts@client.test')
+    expect(screen.getByLabelText('Client address')).toHaveValue('2 Client Avenue')
+  })
+
   it('keeps added rows in order and removes them from restored totals', async () => {
     const user = userEvent.setup()
     const first = render(App)

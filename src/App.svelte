@@ -53,6 +53,10 @@
       draft.currency = value as Currency
     } else if (field === 'seller.name') draft.seller.name = value
     else if (field === 'client.name') draft.client.name = value
+    else if (field === 'seller.contact') draft.seller.contact = value || null
+    else if (field === 'client.contact') draft.client.contact = value || null
+    else if (field === 'seller.address') draft.seller.address = value || null
+    else if (field === 'client.address') draft.client.address = value || null
     else if (field === 'invoiceNumber') draft.invoiceNumber = value
     else if (field === 'paymentInstructions') draft.paymentInstructions = value
     else if (field === 'notes') draft.notes = value
